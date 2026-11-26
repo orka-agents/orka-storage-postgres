@@ -270,7 +270,9 @@ SQLite still uses are ported as offsets until Orka changes them.
   `synchronous_commit` are on. The adapter sets `synchronous_commit=on` on
   every connection. A development server that does not sync its commits is
   declared `local-buffered`, and Describe never reports a class stronger than
-  `fsync` and `synchronous_commit` support. The adapter never declares
+  `fsync`, `full_page_writes` and `synchronous_commit` support. Without
+  full-page writes a crash can tear a page the write-ahead log cannot repair,
+  so that counts as `local-buffered`. The adapter never declares
   `async-replicated`, whose post-switch write gate it does not implement.
 - **Usage** is `pg_total_relation_size` summed over the schema's tables.
 
