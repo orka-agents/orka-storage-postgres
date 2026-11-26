@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
@@ -56,6 +57,24 @@ func TestOptionsAreValidated(t *testing.T) {
 	require.Equal(t, "migrate", command)
 	require.Equal(t, "s", opts.schema)
 	require.Equal(t, "entra", opts.auth, "Entra ID is the default sign-in")
+}
+
+// The connection string comes from the environment when the flag is not
+// given, and a flag error never prints it, since it might carry a secret.
+func TestTheDatabaseURLFromTheEnvironmentIsNeverPrinted(t *testing.T) {
+	const fromEnv = "postgres://adapter@localhost/orka?application_name=from-env"
+	t.Setenv(databaseURLEnv, fromEnv)
+	_, opts, err := parseOptions(nil, io.Discard)
+	require.NoError(t, err)
+	require.Equal(t, fromEnv, opts.databaseURL)
+	_, opts, err = parseOptions([]string{"--database-url", "postgres://adapter@localhost/flag"}, io.Discard)
+	require.NoError(t, err)
+	require.Equal(t, "postgres://adapter@localhost/flag", opts.databaseURL, "the flag wins over the environment")
+
+	var usage strings.Builder
+	_, _, err = parseOptions([]string{"--unknown"}, &usage)
+	require.Error(t, err)
+	require.NotContains(t, usage.String(), "from-env")
 }
 
 func TestPasswordAuthenticationNeedsAFile(t *testing.T) {

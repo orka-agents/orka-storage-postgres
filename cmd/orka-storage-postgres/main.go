@@ -39,6 +39,9 @@ const (
 	adapterName    = "orka-storage-postgres"
 	serveCommand   = "serve"
 	migrateCommand = "migrate"
+	// databaseURLEnv holds the connection string when --database-url is
+	// not given.
+	databaseURLEnv = "ORKA_STORAGE_POSTGRES_DATABASE_URL"
 )
 
 func main() {
@@ -90,9 +93,11 @@ func parseOptions(args []string, output io.Writer) (command string, opts options
 	}
 	flags := flag.NewFlagSet(adapterName, flag.ContinueOnError)
 	flags.SetOutput(output)
-	flags.StringVar(&opts.databaseURL, "database-url", os.Getenv("ORKA_STORAGE_POSTGRES_DATABASE_URL"),
+	// The environment is read after parsing, not as the flag's default, so
+	// usage output never prints a connection string that may carry a secret.
+	flags.StringVar(&opts.databaseURL, "database-url", "",
 		"PostgreSQL connection string, without a password; --auth=entra needs sslmode=verify-full "+
-			"(default $ORKA_STORAGE_POSTGRES_DATABASE_URL)")
+			"(default $"+databaseURLEnv+")")
 	flags.StringVar(&opts.schema, "schema", "orka", "schema that holds the dataset")
 	flags.StringVar(&opts.auth, "auth", string(pgconn.AuthEntra), "how to sign in to PostgreSQL: entra or password")
 	flags.StringVar(&opts.passwordFile, "password-file", "", "file holding the password, for --auth=password")
@@ -116,6 +121,9 @@ func parseOptions(args []string, output io.Writer) (command string, opts options
 		"host besides loopback addresses and Unix sockets that --auth=password may reach, such as a CI database; repeatable")
 	if err := flags.Parse(args); err != nil {
 		return "", options{}, err
+	}
+	if opts.databaseURL == "" {
+		opts.databaseURL = os.Getenv(databaseURLEnv)
 	}
 	if flags.NArg() > 0 {
 		return "", options{}, fmt.Errorf("unexpected arguments: %s", strings.Join(flags.Args(), " "))
