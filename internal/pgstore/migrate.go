@@ -103,10 +103,16 @@ func SchemaVersion() int {
 // advances take, so writes in progress finish and new writes are refused
 // with ErrNotReady until it is ready again. A crash leaves the dataset
 // migrating until Migrate runs again. Migrate leaves conn's search_path set
-// to schema.
+// to schema and its synchronous_commit on.
 func Migrate(ctx context.Context, conn *pgx.Conn, schema string) (err error) {
 	if schema == "" {
 		return errors.New("pgstore: a dataset schema is required")
+	}
+	// The dataset's identity and migration ledger are acknowledged only once
+	// they are flushed, as the serving pools' writes are, whatever the
+	// database or role default.
+	if _, err := conn.Exec(ctx, `SET synchronous_commit TO on`); err != nil {
+		return fmt.Errorf("wait for the commit flush: %w", err)
 	}
 	key := migrationLockKey(schema)
 	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock($1)`, key); err != nil {

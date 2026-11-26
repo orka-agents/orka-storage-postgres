@@ -35,6 +35,21 @@ func TestReleasedSchemaFilesNeverChange(t *testing.T) {
 	}
 }
 
+// Migrate commits the dataset's identity and migration ledger only after they
+// are flushed, even on a session whose database or role default does not
+// wait for the flush.
+func TestMigrateWaitsForTheCommitFlush(t *testing.T) {
+	dsn := pgtest.DSN(t)
+	schema := pgtest.NewSchema(t, dsn)
+	conn := pgtest.Conn(t, dsn)
+	_, err := conn.Exec(t.Context(), `SET synchronous_commit TO off`)
+	require.NoError(t, err)
+	require.NoError(t, pgstore.Migrate(t.Context(), conn, schema))
+	var setting string
+	require.NoError(t, conn.QueryRow(t.Context(), `SELECT current_setting('synchronous_commit')`).Scan(&setting))
+	require.Equal(t, "on", setting, "Migrate commits with synchronous_commit on")
+}
+
 func TestMigrateIsIdempotent(t *testing.T) {
 	dsn := pgtest.DSN(t)
 	schema := pgtest.NewSchema(t, dsn)
