@@ -93,8 +93,46 @@ func TestPasswordAuthenticationToAzureIsRefused(t *testing.T) {
 		"postgres://adapter@SERVER.Postgres.Database.Azure.com.:5432/orka",
 		"host=localhost,server.postgres.database.azure.com user=adapter dbname=orka",
 	} {
-		err := Configure(withPassword(t, dsn), Options{Schema: "orka", Auth: AuthPassword})
+		err := Configure(withPassword(t, dsn), Options{
+			Schema: "orka", Auth: AuthPassword,
+			PasswordHosts: []string{"server.postgres.database.azure.com", "SERVER.Postgres.Database.Azure.com."},
+		})
 		require.ErrorContains(t, err, "password authentication", dsn)
+	}
+}
+
+// Password authentication fails closed: it reaches loopback addresses, Unix
+// sockets and hosts the operator names, and nothing else, so a DNS alias or
+// an address cannot carry a stored password to a managed server.
+func TestPasswordAuthenticationReachesOnlyLocalAndNamedHosts(t *testing.T) {
+	for _, dsn := range []string{
+		"postgres://adapter@localhost/orka",
+		"postgres://adapter@127.0.0.1:55432/orka",
+		"postgres://adapter@[::1]/orka",
+		"host=/var/run/postgresql user=adapter dbname=orka",
+	} {
+		require.NoError(t, Configure(withPassword(t, dsn), Options{Schema: "orka", Auth: AuthPassword}), dsn)
+		require.NoError(t, ConfigureConn(t.Context(), withPassword(t, dsn).ConnConfig,
+			Options{Schema: "orka", Auth: AuthPassword}), dsn)
+	}
+	for _, dsn := range []string{
+		"postgres://adapter@orka-db/orka",
+		"postgres://adapter@10.1.2.3/orka",
+		"host=localhost,orka-db user=adapter dbname=orka",
+	} {
+		err := Configure(withPassword(t, dsn), Options{Schema: "orka", Auth: AuthPassword})
+		require.ErrorContains(t, err, "--password-host", dsn)
+		err = ConfigureConn(t.Context(), withPassword(t, dsn).ConnConfig, Options{Schema: "orka", Auth: AuthPassword})
+		require.ErrorContains(t, err, "--password-host", dsn)
+	}
+	named := Options{Schema: "orka", Auth: AuthPassword, PasswordHosts: []string{"orka-db", "10.1.2.3"}}
+	for _, dsn := range []string{
+		"postgres://adapter@orka-db/orka",
+		"postgres://adapter@ORKA-DB./orka",
+		"postgres://adapter@10.1.2.3/orka",
+		"host=localhost,orka-db user=adapter dbname=orka",
+	} {
+		require.NoError(t, Configure(withPassword(t, dsn), named), dsn)
 	}
 }
 

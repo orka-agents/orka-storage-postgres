@@ -11,7 +11,10 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
+	storagev1 "github.com/orka-agents/orka/pkg/storage/v1"
 	"github.com/stretchr/testify/require"
+
+	"github.com/orka-agents/orka-storage-postgres/internal/pgstore"
 )
 
 // refusingCredential fails every token request, so no test signs in with
@@ -76,6 +79,16 @@ func TestAnIncompleteAdapterDoesNotServe(t *testing.T) {
 		}, io.Discard, slog.New(slog.DiscardHandler))
 		require.ErrorContains(t, err, "--allow-incomplete", "--migrate=%s", migrate)
 	}
+}
+
+// An incomplete build served with --allow-incomplete fails its health check,
+// so its readiness probe stays down and no client takes it for a working
+// provider.
+func TestAnIncompleteBuildIsNeverHealthy(t *testing.T) {
+	require.False(t, pgstore.Complete())
+	served := servedStore(nil)
+	require.ErrorIs(t, served.HealthCheck(t.Context()), storagev1.ErrIncompatible)
+	require.ErrorContains(t, served.HealthCheck(t.Context()), "only in part")
 }
 
 // Under Entra sign-in, a password from the connection string's environment

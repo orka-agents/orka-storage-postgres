@@ -80,6 +80,7 @@ type options struct {
 	clientCAFile   string
 	clientURIs     listFlag
 	clientDNSNames listFlag
+	passwordHosts  listFlag
 }
 
 func parseOptions(args []string, output io.Writer) (command string, opts options, err error) {
@@ -111,6 +112,8 @@ func parseOptions(args []string, output io.Writer) (command string, opts options
 	flags.StringVar(&opts.clientCAFile, "client-ca-file", "", "PEM CA bundle for mTLS client certificates")
 	flags.Var(&opts.clientURIs, "allowed-client-uri", "URI SAN an mTLS client may present; repeatable")
 	flags.Var(&opts.clientDNSNames, "allowed-client-dns-name", "DNS SAN an mTLS client may present; repeatable")
+	flags.Var(&opts.passwordHosts, "password-host",
+		"host besides loopback addresses and Unix sockets that --auth=password may reach, such as a CI database; repeatable")
 	if err := flags.Parse(args); err != nil {
 		return "", options{}, err
 	}
@@ -182,9 +185,10 @@ func run(ctx context.Context, args []string, output io.Writer, logger *slog.Logg
 	}
 	logger.Info("serving", "dataset", info.DatasetID, "schema", opts.schema, "durability", info.Durability,
 		"incarnation", info.Incarnation, "version", version)
+	served := servedStore(store)
 	return adapterkit.Serve(ctx, adapterkit.Config{
-		State:                 store,
-		Artifacts:             store,
+		State:                 served,
+		Artifacts:             served,
 		AdapterName:           adapterName,
 		AdapterVersion:        version,
 		Address:               opts.address,
@@ -199,8 +203,36 @@ func run(ctx context.Context, args []string, output io.Writer, logger *slog.Logg
 	})
 }
 
+// provider is what the adapter serves: both contract parts.
+type provider interface {
+	storagev1.StateProvider
+	storagev1.ArtifactProvider
+}
+
+// servedStore returns what the adapter serves from store. A build that does
+// not implement the whole contract serves through incompleteStore.
+func servedStore(store *pgstore.Store) provider {
+	if pgstore.Complete() {
+		return store
+	}
+	return incompleteStore{Store: store}
+}
+
+// incompleteStore serves a build that implements the contract only in part,
+// as --allow-incomplete permits. Its health check fails, so the readiness
+// probe stays down and no client takes it for a working provider.
+type incompleteStore struct{ *pgstore.Store }
+
+// HealthCheck implements storagev1.HealthChecker.
+func (incompleteStore) HealthCheck(context.Context) error {
+	return fmt.Errorf("%w: this build implements the storage contract only in part (%d methods missing)",
+		storagev1.ErrIncompatible, pgstore.UnimplementedMethods())
+}
+
 func connectionOptions(opts options) (pgconn.Options, error) {
-	connOptions := pgconn.Options{Schema: opts.schema, ApplicationName: adapterName, Auth: pgconn.Auth(opts.auth)}
+	connOptions := pgconn.Options{
+		Schema: opts.schema, ApplicationName: adapterName, Auth: pgconn.Auth(opts.auth), PasswordHosts: opts.passwordHosts,
+	}
 	switch connOptions.Auth {
 	case pgconn.AuthEntra:
 		if opts.passwordFile != "" {

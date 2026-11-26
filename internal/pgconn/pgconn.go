@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -59,6 +60,10 @@ type Options struct {
 	Tokens *TokenSource
 	// MaxConns bounds the pool. Zero keeps pgxpool's default.
 	MaxConns int32
+	// PasswordHosts are the hosts besides loopback addresses and Unix
+	// sockets that AuthPassword may reach, such as a CI database's service
+	// name.
+	PasswordHosts []string
 }
 
 // Configure sets up config, parsed from the operator's connection string,
@@ -134,6 +139,10 @@ func configureAuth(config *pgx.ConnConfig, options Options) error {
 		if host := azureHost(config); host != "" {
 			return fmt.Errorf("password authentication to %s is refused: an Azure Database for PostgreSQL server is reached with Entra ID", host)
 		}
+		if host, ok := unnamedHost(config, options.PasswordHosts); ok {
+			return fmt.Errorf("password authentication to %s is refused: it reaches only loopback addresses, Unix sockets "+
+				"and hosts named with --password-host", host)
+		}
 	default:
 		return fmt.Errorf("unknown authentication %q; use %s or %s", options.Auth, AuthEntra, AuthPassword)
 	}
@@ -156,16 +165,52 @@ func unverifiedHost(config *pgx.ConnConfig) (string, bool) {
 	return "", false
 }
 
-// azureHost returns the first Azure Database for PostgreSQL host config
-// reaches, or "".
-func azureHost(config *pgx.ConnConfig) string {
+// unnamedHost returns a host config may reach that is neither a loopback
+// address, a Unix socket nor one of named. Names compare without case or a
+// trailing dot.
+func unnamedHost(config *pgx.ConnConfig, named []string) (string, bool) {
+	allowed := make(map[string]bool, len(named))
+	for _, name := range named {
+		allowed[normalizeHost(name)] = true
+	}
+	for _, host := range configHosts(config) {
+		if isLocalHost(host) || allowed[normalizeHost(host)] {
+			continue
+		}
+		return host, true
+	}
+	return "", false
+}
+
+// isLocalHost reports whether host is a Unix socket directory or a loopback
+// address.
+func isLocalHost(host string) bool {
+	if strings.HasPrefix(host, "/") || normalizeHost(host) == "localhost" {
+		return true
+	}
+	address, err := netip.ParseAddr(host)
+	return err == nil && address.IsLoopback()
+}
+
+func normalizeHost(host string) string {
+	return strings.ToLower(strings.TrimSuffix(host, "."))
+}
+
+// configHosts returns every host config may try.
+func configHosts(config *pgx.ConnConfig) []string {
 	hosts := make([]string, 0, 1+len(config.Fallbacks))
 	hosts = append(hosts, config.Host)
 	for _, fallback := range config.Fallbacks {
 		hosts = append(hosts, fallback.Host)
 	}
-	for _, host := range hosts {
-		if strings.HasSuffix(strings.ToLower(strings.TrimSuffix(host, ".")), azureHostSuffix) {
+	return hosts
+}
+
+// azureHost returns the first Azure Database for PostgreSQL host config
+// reaches, or "".
+func azureHost(config *pgx.ConnConfig) string {
+	for _, host := range configHosts(config) {
+		if strings.HasSuffix(normalizeHost(host), azureHostSuffix) {
 			return host
 		}
 	}
