@@ -1,14 +1,13 @@
 package pgstore_test
 
 import (
+	"strings"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
 	storagev1 "github.com/orka-agents/orka/pkg/storage/v1"
 	"github.com/stretchr/testify/require"
 
 	"github.com/orka-agents/orka-storage-postgres/internal/pgstore"
-	"github.com/orka-agents/orka-storage-postgres/internal/pgtest"
 )
 
 // inboxMessage is a message to task-1 from task-2 of parent-1.
@@ -58,11 +57,7 @@ func TestMessageIDsFollowCommitOrder(t *testing.T) {
 
 	// Another session holds an uncommitted row with the next ID, so the
 	// first send stops at its insert after it has taken that ID.
-	location, _ := locations.Load(store)
-	conn := pgtest.Conn(t, location.(datasetLocation).dsn)
-	_, err := conn.Exec(t.Context(), `SET search_path TO `+pgx.Identifier{location.(datasetLocation).schema}.Sanitize())
-	require.NoError(t, err)
-	tx, err := conn.Begin(t.Context())
+	tx, err := datasetConn(t, store).Begin(t.Context())
 	require.NoError(t, err)
 	_, err = tx.Exec(t.Context(), `INSERT INTO messages (id, namespace, from_task, to_task, parent_task, content, created_at)
 		VALUES ($1, 'other', 'a', 'b', 'c', 'held', '2026-01-01T00:00:00.000000000Z')`, probe.ID+1)
@@ -81,4 +76,29 @@ func TestMessageIDsFollowCommitOrder(t *testing.T) {
 	require.False(t, overtook, "a send committed before an earlier send that holds a lower ID")
 	require.Equal(t, probe.ID+1, first.ID)
 	require.Greater(t, second.ID, first.ID)
+}
+
+// DeleteParentMessages finds a parent's messages, read or not, through an
+// index on the parent rather than by scanning the namespace's history while
+// it holds the namespace's guard row.
+func TestDeleteParentMessagesUsesAnIndexOnTheParent(t *testing.T) {
+	store := newDataset(t)
+	conn := datasetConn(t, store)
+	_, err := conn.Exec(t.Context(), `SET enable_seqscan TO off`)
+	require.NoError(t, err)
+	rows, err := conn.Query(t.Context(),
+		`EXPLAIN DELETE FROM messages WHERE namespace = 'tenant-a' AND parent_task = 'parent-1'`)
+	require.NoError(t, err)
+	var plan []string
+	for rows.Next() {
+		var line string
+		require.NoError(t, rows.Scan(&line))
+		plan = append(plan, line)
+	}
+	require.NoError(t, rows.Err())
+	indexed := false
+	for _, line := range plan {
+		indexed = indexed || strings.Contains(line, "Index Cond") && strings.Contains(line, "parent_task")
+	}
+	require.True(t, indexed, "plan:\n%s", strings.Join(plan, "\n"))
 }

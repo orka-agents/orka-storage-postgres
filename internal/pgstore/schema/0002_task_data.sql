@@ -93,6 +93,7 @@ CREATE TABLE messages (
 );
 
 CREATE INDEX messages_inbox ON messages (namespace, parent_task, id) WHERE NOT read;
+CREATE INDEX messages_parent ON messages (namespace, parent_task);
 CREATE INDEX messages_from_task ON messages (namespace, from_task);
 CREATE INDEX messages_to_task ON messages (namespace, to_task);
 

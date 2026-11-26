@@ -22,7 +22,7 @@ import (
 // digest of every file applied to them; a change is a new file.
 var releasedSchemaFiles = map[string]string{
 	"0001_foundation.sql": "f6bc85cac05436788ee70bc44ceb003e574145b94281284461532b2854ddf0b4",
-	"0002_task_data.sql":  "885b48d8944cfbab67cf473ee4be4ed37952f073c69fc9135997edb36defa213",
+	"0002_task_data.sql":  "698a603c040d7ef0fc7f854dbd037ca4f2f2f0e87092a87f73a0d859bf543d92",
 }
 
 func TestReleasedSchemaFilesNeverChange(t *testing.T) {

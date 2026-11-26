@@ -35,16 +35,23 @@ func watermarkWrite(t *testing.T, store *pgstore.Store, fence storagev1.Controll
 	return storagev1.WithWriteEnvelope(t.Context(), envelope)
 }
 
-// holdLock opens a transaction on its own connection that runs statement to
-// take a lock, and returns a function that ends the transaction.
-func holdLock(t *testing.T, store *pgstore.Store, statement string) (release func()) {
+// datasetConn opens a connection of its own whose search path is store's
+// dataset schema.
+func datasetConn(t *testing.T, store *pgstore.Store) *pgx.Conn {
 	t.Helper()
 	location, ok := locations.Load(store)
 	require.True(t, ok)
 	conn := pgtest.Conn(t, location.(datasetLocation).dsn)
 	_, err := conn.Exec(t.Context(), `SET search_path TO `+pgx.Identifier{location.(datasetLocation).schema}.Sanitize())
 	require.NoError(t, err)
-	tx, err := conn.Begin(t.Context())
+	return conn
+}
+
+// holdLock opens a transaction on its own connection that runs statement to
+// take a lock, and returns a function that ends the transaction.
+func holdLock(t *testing.T, store *pgstore.Store, statement string) (release func()) {
+	t.Helper()
+	tx, err := datasetConn(t, store).Begin(t.Context())
 	require.NoError(t, err)
 	_, err = tx.Exec(t.Context(), statement)
 	require.NoError(t, err)
