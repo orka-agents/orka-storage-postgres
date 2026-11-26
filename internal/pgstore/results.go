@@ -101,13 +101,19 @@ func (s *Store) SavePromptResultReceipt(ctx context.Context, receipt storagev1.P
 			if err := validatePromptResultReceipt(receipt); err != nil {
 				return noResult{}, err
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO prompt_result_receipts
+			inserted, err := tx.Exec(ctx, `INSERT INTO prompt_result_receipts
 				(attempt_id, namespace, task_name, operation_id, operation_digest, data)
 				VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (attempt_id) DO NOTHING`,
 				receipt.AttemptID, receipt.Namespace, receipt.TaskName, receipt.OperationID,
-				receipt.OperationDigest, receipt.Data); err != nil {
+				receipt.OperationDigest, receipt.Data)
+			if err != nil {
 				return noResult{}, fmt.Errorf("save the prompt result receipt: %w", err)
 			}
+			if inserted.RowsAffected() == 1 {
+				return noResult{}, nil
+			}
+			// The attempt ID already has a receipt: saving it again succeeds
+			// only with the same content.
 			stored, err := readPromptResultReceipt(ctx, tx, receipt.AttemptID)
 			if err != nil {
 				return noResult{}, err
