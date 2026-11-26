@@ -267,10 +267,11 @@ SQLite still uses are ported as offsets until Orka changes them.
   availability. `synchronous-replicated` may be declared only for a server
   with zone-redundant or same-zone high availability, and the adapter refuses
   to start with it unless `fsync`, `full_page_writes` and
-  `synchronous_commit` are on. The adapter sets `synchronous_commit=on` on
+  `synchronous_commit` are on and `synchronous_standby_names` names a
+  standby. The adapter sets `synchronous_commit=on` on
   every connection. A development server that does not sync its commits is
   declared `local-buffered`, and Describe never reports a class stronger than
-  `fsync`, `full_page_writes` and `synchronous_commit` support. Without
+  these settings support. Without
   full-page writes a crash can tear a page the write-ahead log cannot repair,
   so that counts as `local-buffered`. The adapter never declares
   `async-replicated`, whose post-switch write gate it does not implement.
@@ -294,11 +295,13 @@ Orka allows it.
 **Entra ID.** With `--auth=entra`, `pgxpool.Config.BeforeConnect` sets each
 new connection's password to an access token for
 `https://ossrdbms-aad.database.windows.net/.default` from
-`azidentity.NewWorkloadIdentityCredential` (or `DefaultAzureCredential`
-outside Kubernetes). A small cache reuses the token until five minutes
-before it expires, so each new connection presents a valid token. The
-PostgreSQL user is the Entra principal's role name, given by flag. TLS is
-`verify-full`. Tokens are never logged.
+`azidentity.NewDefaultAzureCredential`, which uses workload identity in
+Kubernetes. A small cache reuses the token until five minutes before it
+expires, so each new connection presents a valid token. The PostgreSQL user
+is the Entra principal's role name, given in the connection string. The
+token is a bearer credential, so the adapter refuses Entra sign-in unless
+every host it may try is reached with `sslmode=verify-full`. Tokens are
+never logged.
 
 **Passwords** (`--auth=password`, from a mounted file) are for local and CI
 databases only. The adapter refuses password authentication to an
