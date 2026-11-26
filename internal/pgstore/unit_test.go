@@ -108,9 +108,9 @@ func TestUnportedMethodsAreIncompatible(t *testing.T) {
 	require.False(t, Complete())
 	require.Positive(t, UnimplementedMethods())
 	var store Store
-	err := store.SaveResult(t.Context(), "tenant-a", "task-1", []byte("result"))
+	_, err := store.GetSealedConnectorCompletion(t.Context(), "completion-1")
 	require.ErrorIs(t, err, storagev1.ErrIncompatible)
-	require.ErrorContains(t, err, "SaveResult")
+	require.ErrorContains(t, err, "GetSealedConnectorCompletion")
 }
 
 // sentError is an error the driver reports for a request it sent.

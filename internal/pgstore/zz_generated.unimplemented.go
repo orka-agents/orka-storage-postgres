@@ -10,7 +10,7 @@ import (
 
 // unimplementedMethods is how many contract methods the Store does not
 // implement yet.
-const unimplementedMethods = 276
+const unimplementedMethods = 252
 
 // AcquireChatTurn is not implemented yet.
 func (s *Store) AcquireChatTurn(context.Context, storagev1.AcquireChatTurnRequest) (r0 bool, err error) {
@@ -108,18 +108,6 @@ func (s *Store) CancelWorkActions(context.Context, string, string, string, int64
 	return
 }
 
-// CheckTaskDataFence is not implemented yet.
-func (s *Store) CheckTaskDataFence(context.Context, storagev1.TaskDataFence) (err error) {
-	err = unimplemented("CheckTaskDataFence")
-	return
-}
-
-// CheckTaskJobAuthority is not implemented yet.
-func (s *Store) CheckTaskJobAuthority(context.Context, storagev1.TaskJobIdentity) (err error) {
-	err = unimplemented("CheckTaskJobAuthority")
-	return
-}
-
 // ClaimNextGatewayDelivery is not implemented yet.
 func (s *Store) ClaimNextGatewayDelivery(context.Context, string, string, time.Time, time.Duration) (r0 *storagev1.GatewayDelivery, err error) {
 	err = unimplemented("ClaimNextGatewayDelivery")
@@ -195,12 +183,6 @@ func (s *Store) CompleteScanTaskIngestion(context.Context, storagev1.ScanTaskIde
 // CompleteSessionCleanup is not implemented yet.
 func (s *Store) CompleteSessionCleanup(context.Context, storagev1.CompleteSessionCleanupRequest) (err error) {
 	err = unimplemented("CompleteSessionCleanup")
-	return
-}
-
-// ConsumeMessages is not implemented yet.
-func (s *Store) ConsumeMessages(context.Context, storagev1.ConsumeMessagesRequest) (r0 []storagev1.Message, err error) {
-	err = unimplemented("ConsumeMessages")
 	return
 }
 
@@ -414,12 +396,6 @@ func (s *Store) DeleteAgentExecutionSnapshots(context.Context, string) (err erro
 	return
 }
 
-// DeleteArtifacts is not implemented yet.
-func (s *Store) DeleteArtifacts(context.Context, storagev1.ArtifactOwner) (err error) {
-	err = unimplemented("DeleteArtifacts")
-	return
-}
-
 // DeleteConnectorCompletion is not implemented yet.
 func (s *Store) DeleteConnectorCompletion(context.Context, string) (err error) {
 	err = unimplemented("DeleteConnectorCompletion")
@@ -456,45 +432,15 @@ func (s *Store) DeleteMemory(context.Context, string, string) (err error) {
 	return
 }
 
-// DeleteParentMessages is not implemented yet.
-func (s *Store) DeleteParentMessages(context.Context, string, string) (err error) {
-	err = unimplemented("DeleteParentMessages")
-	return
-}
-
-// DeletePlan is not implemented yet.
-func (s *Store) DeletePlan(context.Context, string, string) (err error) {
-	err = unimplemented("DeletePlan")
-	return
-}
-
 // DeleteRepositoryMonitor is not implemented yet.
 func (s *Store) DeleteRepositoryMonitor(context.Context, string, string) (err error) {
 	err = unimplemented("DeleteRepositoryMonitor")
 	return
 }
 
-// DeleteResult is not implemented yet.
-func (s *Store) DeleteResult(context.Context, string, string) (err error) {
-	err = unimplemented("DeleteResult")
-	return
-}
-
 // DeleteSession is not implemented yet.
 func (s *Store) DeleteSession(context.Context, string, string, time.Time) (err error) {
 	err = unimplemented("DeleteSession")
-	return
-}
-
-// DeleteTaskJobRevocations is not implemented yet.
-func (s *Store) DeleteTaskJobRevocations(context.Context, string, string, string) (err error) {
-	err = unimplemented("DeleteTaskJobRevocations")
-	return
-}
-
-// DeleteTaskMessages is not implemented yet.
-func (s *Store) DeleteTaskMessages(context.Context, string, string) (err error) {
-	err = unimplemented("DeleteTaskMessages")
 	return
 }
 
@@ -573,12 +519,6 @@ func (s *Store) GetAHPTokenByHash(context.Context, string) (r0 storagev1.AHPToke
 // GetActionRecord is not implemented yet.
 func (s *Store) GetActionRecord(context.Context, string, string) (r0 *storagev1.ActionRecord, err error) {
 	err = unimplemented("GetActionRecord")
-	return
-}
-
-// GetArtifact is not implemented yet.
-func (s *Store) GetArtifact(context.Context, storagev1.ArtifactKey) (r0 []uint8, r1 string, err error) {
-	err = unimplemented("GetArtifact")
 	return
 }
 
@@ -720,18 +660,6 @@ func (s *Store) GetOutboxProjection(context.Context, string) (r0 *storagev1.Outb
 	return
 }
 
-// GetPlan is not implemented yet.
-func (s *Store) GetPlan(context.Context, string, string) (r0 *storagev1.PlanState, err error) {
-	err = unimplemented("GetPlan")
-	return
-}
-
-// GetPromptResultReceipt is not implemented yet.
-func (s *Store) GetPromptResultReceipt(context.Context, string) (r0 *storagev1.PromptResultReceipt, err error) {
-	err = unimplemented("GetPromptResultReceipt")
-	return
-}
-
 // GetRepairJob is not implemented yet.
 func (s *Store) GetRepairJob(context.Context, string, string) (r0 *storagev1.RepairJob, err error) {
 	err = unimplemented("GetRepairJob")
@@ -741,12 +669,6 @@ func (s *Store) GetRepairJob(context.Context, string, string) (r0 *storagev1.Rep
 // GetRepositoryMonitor is not implemented yet.
 func (s *Store) GetRepositoryMonitor(context.Context, string, string) (r0 *storagev1.RepositoryMonitorRecord, err error) {
 	err = unimplemented("GetRepositoryMonitor")
-	return
-}
-
-// GetResult is not implemented yet.
-func (s *Store) GetResult(context.Context, string, string) (r0 []uint8, err error) {
-	err = unimplemented("GetResult")
 	return
 }
 
@@ -933,12 +855,6 @@ func (s *Store) ListActiveScanRuns(context.Context, string, string) (r0 []storag
 // ListAgentExecutionSnapshotMetadataBefore is not implemented yet.
 func (s *Store) ListAgentExecutionSnapshotMetadataBefore(context.Context, time.Time) (r0 []storagev1.AgentExecutionSnapshotMetadata, err error) {
 	err = unimplemented("ListAgentExecutionSnapshotMetadataBefore")
-	return
-}
-
-// ListArtifacts is not implemented yet.
-func (s *Store) ListArtifacts(context.Context, storagev1.ArtifactOwner) (r0 []storagev1.ArtifactMetadata, err error) {
-	err = unimplemented("ListArtifacts")
 	return
 }
 
@@ -1152,12 +1068,6 @@ func (s *Store) ListTaskCounterObservations(context.Context, string, string) (r0
 	return
 }
 
-// ListUnreadMessages is not implemented yet.
-func (s *Store) ListUnreadMessages(context.Context, string, string, string, int) (r0 []storagev1.Message, err error) {
-	err = unimplemented("ListUnreadMessages")
-	return
-}
-
 // ListUsagePullRequestLinks is not implemented yet.
 func (s *Store) ListUsagePullRequestLinks(context.Context, string, string, time.Time, int) (r0 []storagev1.UsagePRLink, err error) {
 	err = unimplemented("ListUsagePullRequestLinks")
@@ -1332,12 +1242,6 @@ func (s *Store) RecordUsagePullRequest(context.Context, storagev1.UsagePullReque
 	return
 }
 
-// RegisterTaskDataFence is not implemented yet.
-func (s *Store) RegisterTaskDataFence(context.Context, string, string) (r0 storagev1.TaskDataFence, r1 bool, err error) {
-	err = unimplemented("RegisterTaskDataFence")
-	return
-}
-
 // RegisterUsageTask is not implemented yet.
 func (s *Store) RegisterUsageTask(context.Context, storagev1.UsageTask) (err error) {
 	err = unimplemented("RegisterUsageTask")
@@ -1371,12 +1275,6 @@ func (s *Store) ReleaseLockWithTokenUsage(context.Context, storagev1.SessionOwne
 // ReleaseMemoryConsolidationRun is not implemented yet.
 func (s *Store) ReleaseMemoryConsolidationRun(context.Context, string, string, bool) (err error) {
 	err = unimplemented("ReleaseMemoryConsolidationRun")
-	return
-}
-
-// ReleaseTaskDataFence is not implemented yet.
-func (s *Store) ReleaseTaskDataFence(context.Context, storagev1.TaskDataFence) (err error) {
-	err = unimplemented("ReleaseTaskDataFence")
 	return
 }
 
@@ -1416,12 +1314,6 @@ func (s *Store) ResolveMemoryProposalApplication(context.Context, string, string
 	return
 }
 
-// ResolveTaskDataFence is not implemented yet.
-func (s *Store) ResolveTaskDataFence(context.Context, string, string) (r0 storagev1.TaskDataFence, r1 bool, err error) {
-	err = unimplemented("ResolveTaskDataFence")
-	return
-}
-
 // RetireSealedConnectorCredential is not implemented yet.
 func (s *Store) RetireSealedConnectorCredential(context.Context, storagev1.SealedRetiredConnectorCredential) (err error) {
 	err = unimplemented("RetireSealedConnectorCredential")
@@ -1458,36 +1350,6 @@ func (s *Store) RevokeAuthSession(context.Context, string, time.Time) (err error
 	return
 }
 
-// RevokeTaskJob is not implemented yet.
-func (s *Store) RevokeTaskJob(context.Context, storagev1.TaskJobIdentity) (err error) {
-	err = unimplemented("RevokeTaskJob")
-	return
-}
-
-// SaveArtifact is not implemented yet.
-func (s *Store) SaveArtifact(context.Context, storagev1.SaveArtifactRequest) (err error) {
-	err = unimplemented("SaveArtifact")
-	return
-}
-
-// SavePlan is not implemented yet.
-func (s *Store) SavePlan(context.Context, string, string, *storagev1.PlanState) (err error) {
-	err = unimplemented("SavePlan")
-	return
-}
-
-// SavePromptResultReceipt is not implemented yet.
-func (s *Store) SavePromptResultReceipt(context.Context, storagev1.PromptResultReceipt) (err error) {
-	err = unimplemented("SavePromptResultReceipt")
-	return
-}
-
-// SaveResult is not implemented yet.
-func (s *Store) SaveResult(context.Context, string, string, []uint8) (err error) {
-	err = unimplemented("SaveResult")
-	return
-}
-
 // SaveSealedNativeSession is not implemented yet.
 func (s *Store) SaveSealedNativeSession(context.Context, storagev1.SaveSealedNativeSessionRequest) (err error) {
 	err = unimplemented("SaveSealedNativeSession")
@@ -1515,12 +1377,6 @@ func (s *Store) ScheduleGatewayDeliveryRetry(context.Context, string, string, st
 // SearchTranscript is not implemented yet.
 func (s *Store) SearchTranscript(context.Context, storagev1.TranscriptSearchFilter) (r0 []storagev1.TranscriptSearchResult, err error) {
 	err = unimplemented("SearchTranscript")
-	return
-}
-
-// SendMessage is not implemented yet.
-func (s *Store) SendMessage(context.Context, *storagev1.Message) (err error) {
-	err = unimplemented("SendMessage")
 	return
 }
 

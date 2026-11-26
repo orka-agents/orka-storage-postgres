@@ -34,12 +34,33 @@ type noResult struct{}
 //
 // explicitFence is the ControllerEpochFence a method takes as a parameter, or
 // nil. It must equal the envelope's fence.
+//
+// A replay checks the Task data fence the context carries before it returns
+// the recorded result, so the outcome of an operation that a later cleanup or
+// Job revocation invalidated is never returned. A new operation's body checks
+// the fence itself, before its own outcome.
 func writeOperation[R any](
 	ctx context.Context,
 	s *Store,
 	method string,
 	explicitFence *storagev1.ControllerEpochFence,
 	body func(context.Context, pgx.Tx, time.Time) (R, error),
+) (R, error) {
+	return writeOperationRereading(ctx, s, method, explicitFence, body, nil)
+}
+
+// writeOperationRereading is writeOperation for a write whose receipt keeps
+// only the identities of the records it returned, not their content, so the
+// content leaves the store with the records. On a replay, reread builds the
+// result again from those identities, in the replay's transaction and after
+// its Task data fence check, so a replay sees the records as they are now.
+func writeOperationRereading[R any](
+	ctx context.Context,
+	s *Store,
+	method string,
+	explicitFence *storagev1.ControllerEpochFence,
+	body func(context.Context, pgx.Tx, time.Time) (R, error),
+	reread func(context.Context, pgx.Tx, R) (R, error),
 ) (R, error) {
 	var zero R
 	envelope, ok := storagev1.WriteEnvelopeFrom(ctx)
@@ -69,7 +90,16 @@ func writeOperation[R any](
 			return err
 		}
 		if replay {
+			if fence, ok := storagev1.TaskDataFenceFrom(ctx); ok {
+				if err := checkTaskDataFence(ctx, tx, fence, lockGuards); err != nil {
+					return err
+				}
+			}
 			result, err = decodeReceiptResult[R](method, stored)
+			if err != nil || reread == nil {
+				return err
+			}
+			result, err = reread(ctx, tx, result)
 			return err
 		}
 		result, err = body(ctx, tx, record.now)

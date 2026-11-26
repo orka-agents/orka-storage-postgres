@@ -55,11 +55,12 @@ func conformanceDataset(t *testing.T) *pgstore.Store {
 	return newDataset(t)
 }
 
-// skipUnported skips a suite case outside the ported cases.
+// skipUnported skips a suite case outside the ported cases, or one that
+// waits for a family not ported yet.
 func skipUnported(t *testing.T) {
 	t.Helper()
 	_, name, _ := strings.Cut(t.Name(), "/")
-	if !portedCases.MatchString(name) {
+	if !portedCases.MatchString(name) || waitingCases.MatchString(name) {
 		t.Skip("not ported yet")
 	}
 }
@@ -67,6 +68,10 @@ func skipUnported(t *testing.T) {
 // portedCases matches the names of the suite cases, below the top-level
 // test, that the provider serves so far.
 var portedCases = regexp.MustCompile(`^(` + strings.Join(ported, "|") + `)`)
+
+// waitingCases matches the cases of ported families that need a family not
+// ported yet.
+var waitingCases = regexp.MustCompile(`^(` + strings.Join(waiting, "|") + `)`)
 
 // harnesses are the optional suite harnesses. The maintenance harness moves
 // the dataset to migrating and back as Migrate does. A restart opens new

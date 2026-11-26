@@ -6,18 +6,35 @@ package pgstore_test
 // family removes the list.
 var ported = []string{
 	// Dataset identity, controller ownership, installation binding and the
-	// write watermark, except the cases that write through a family not
-	// ported yet.
-	`describe/describes_the_provider_and_its_dataset$`,
+	// write watermark.
+	`describe(/|$)`,
 	`controller-epoch-mirror$`,
 	`write-watermark/`,
 	`installations/`,
-	`dataset-binding/(a_detached|another_installation|binds_once|concurrent_binders|one_installation_moves|` +
-		`requests_are_validated|the_controller_epoch_advance|the_key_fingerprint)`,
-	`dataset-binding/modes_check_the_dataset/(fresh_refuses_a_dataset_that_completed_its_bootstrap|` +
-		`migrated_needs_an_imported_dataset|rebind_needs_a_dataset_of_the_installation)$`,
-	`controller-ownership/(acknowledged_epoch|advances_only_forward|an_epoch_stored_before)`,
+	`dataset-binding/`,
+	`controller-ownership(/|$)`,
 	`durability/declared_failovers_match_the_durability_class$`,
+	// Task data: results, plans, prompt result receipts, messages, Task data
+	// fences, Task Job authority and artifacts.
+	`(results|plans|messages|message-budget|task-data-fences|task-job-authority|result-write-order|artifact-fence)(/|$)`,
+	`operation-receipts(/|$)`,
+	`(artifacts|artifact-write-order)(/|$)`,
 	// The write-catalog cases of the ported writes.
-	`(write-envelopes|missing-envelopes|maintenance|durability/restart)/AdvanceWriteWatermark(/|$)`,
+	`(write-envelopes|missing-envelopes|maintenance|durability/restart)/` + portedWrites + `(/|$)`,
+}
+
+// portedWrites matches the contract write methods ported so far.
+const portedWrites = `(AdvanceWriteWatermark|SaveResult|DeleteResult|SavePromptResultReceipt|SavePlan|DeletePlan|` +
+	`SendMessage|ConsumeMessages|DeleteTaskMessages|DeleteParentMessages|RegisterTaskDataFence|ReleaseTaskDataFence|` +
+	`RevokeTaskJob|DeleteTaskJobRevocations|SaveArtifact|DeleteArtifacts)`
+
+// waiting lists the cases of ported families that set up or check records
+// of a family not ported yet, with the family they wait for.
+var waiting = []string{
+	// Sessions.
+	`controller-ownership/a_write_delayed_past_an_advance_cannot_commit$`,
+	`task-data-fences/every_fence-checking_method_refuses_a_stale_fence(/|$)`,
+	`operation-receipts/(resolution_refuses_what_it_cannot_settle|concurrent_callers_of_one_operation_see_one_change)$`,
+	// Connector custody.
+	`operation-receipts/removing_custody_answers_a_replay_of_its_sealed_result_with_a_conflict$`,
 }

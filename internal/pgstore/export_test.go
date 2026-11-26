@@ -13,3 +13,9 @@ func SetDatasetStateForTest(ctx context.Context, s *Store, state storagev1.Datas
 		return setDatasetState(ctx, tx, state)
 	})
 }
+
+// MigrateToVersionForTest creates or upgrades the dataset in schema to
+// version, an earlier version than this adapter serves.
+func MigrateToVersionForTest(ctx context.Context, conn *pgx.Conn, schema string, version int) error {
+	return migrateWith(ctx, conn, schema, migrations[:version])
+}

@@ -28,7 +28,7 @@ var contractErrors = []error{
 	storagev1.ErrValidation, storagev1.ErrTooLarge, storagev1.ErrCapacity, storagev1.ErrNotReady,
 	storagev1.ErrUnavailable, storagev1.ErrOutcomeUnknown, storagev1.ErrUnauthenticated, storagev1.ErrIncompatible,
 	storagev1.ErrDatasetMismatch, storagev1.ErrClockSkew, storagev1.ErrOperationExpired, storagev1.ErrOperationAborted,
-	storagev1.ErrDuplicateMismatch,
+	storagev1.ErrDuplicateMismatch, storagev1.ErrTaskDataCleanupChanged, storagev1.ErrTaskJobRevoked,
 }
 
 func isContractError(err error) bool {

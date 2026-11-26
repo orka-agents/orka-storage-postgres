@@ -1,0 +1,84 @@
+package pgstore_test
+
+import (
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+	storagev1 "github.com/orka-agents/orka/pkg/storage/v1"
+	"github.com/stretchr/testify/require"
+
+	"github.com/orka-agents/orka-storage-postgres/internal/pgstore"
+	"github.com/orka-agents/orka-storage-postgres/internal/pgtest"
+)
+
+// inboxMessage is a message to task-1 from task-2 of parent-1.
+func inboxMessage(content string) *storagev1.Message {
+	return &storagev1.Message{Namespace: namespace, FromTask: "task-2", ToTask: taskName, ParentTask: "parent-1", Content: content}
+}
+
+// sendInBackground sends msg and returns its outcome.
+func sendInBackground(t *testing.T, store *pgstore.Store, epoch storagev1.ControllerEpochFence, msg *storagev1.Message) <-chan error {
+	t.Helper()
+	ctx := writeContext(t, store, epoch, "SendMessage")
+	sent := make(chan error, 1)
+	go func() { sent <- store.SendMessage(ctx, msg) }()
+	return sent
+}
+
+// Concurrent sends queue on the counter row, and the runner retries the
+// serialization failures that follow, so a burst of sends all commit with
+// distinct IDs.
+func TestConcurrentSendsAllCommit(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store, 1, "holder-a")
+	const senders = 16
+	messages := make([]*storagev1.Message, senders)
+	results := make([]<-chan error, senders)
+	for i := range senders {
+		messages[i] = inboxMessage("burst")
+		results[i] = sendInBackground(t, store, epoch, messages[i])
+	}
+	ids := make(map[int64]bool, senders)
+	for i := range senders {
+		require.NoError(t, <-results[i])
+		ids[messages[i].ID] = true
+	}
+	require.Len(t, ids, senders)
+}
+
+// A send waits for an earlier send that holds its ID, so IDs follow the
+// order messages commit and a reader never sees a message whose ID is lower
+// than one it has already read. A database sequence would let the later send
+// commit first.
+func TestMessageIDsFollowCommitOrder(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store, 1, "holder-a")
+	probe := inboxMessage("probe")
+	require.NoError(t, store.SendMessage(writeContext(t, store, epoch, "SendMessage"), probe))
+
+	// Another session holds an uncommitted row with the next ID, so the
+	// first send stops at its insert after it has taken that ID.
+	location, _ := locations.Load(store)
+	conn := pgtest.Conn(t, location.(datasetLocation).dsn)
+	_, err := conn.Exec(t.Context(), `SET search_path TO `+pgx.Identifier{location.(datasetLocation).schema}.Sanitize())
+	require.NoError(t, err)
+	tx, err := conn.Begin(t.Context())
+	require.NoError(t, err)
+	_, err = tx.Exec(t.Context(), `INSERT INTO messages (id, namespace, from_task, to_task, parent_task, content, created_at)
+		VALUES ($1, 'other', 'a', 'b', 'c', 'held', '2026-01-01T00:00:00.000000000Z')`, probe.ID+1)
+	require.NoError(t, err)
+
+	first, second := inboxMessage("first"), inboxMessage("second")
+	firstSent := sendInBackground(t, store, epoch, first)
+	waitForLockWaiter(t, store, "INSERT INTO messages")
+	secondSent := sendInBackground(t, store, epoch, second)
+	waitUntilBlockedOrDone(t, store, "UPDATE message_ids", func() bool { return len(secondSent) > 0 })
+	overtook := len(secondSent) > 0
+
+	require.NoError(t, tx.Rollback(t.Context()))
+	require.NoError(t, <-firstSent)
+	require.NoError(t, <-secondSent)
+	require.False(t, overtook, "a send committed before an earlier send that holds a lower ID")
+	require.Equal(t, probe.ID+1, first.ID)
+	require.Greater(t, second.ID, first.ID)
+}
