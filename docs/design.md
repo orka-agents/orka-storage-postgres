@@ -101,8 +101,9 @@ docs/                        this note and operator documentation
 - `Describe` reports the pinned module's `storagev1.ContractRevision`. Until
   every family passes the suite, the process refuses to serve unless started
   with `--allow-incomplete`, and every method not yet ported returns
-  `ErrIncompatible` naming the method, so an incomplete build can never be
-  mistaken for a working provider.
+  `ErrIncompatible` naming the method. An incomplete build that serves also
+  fails `HealthCheck` with `ErrIncompatible`, so its readiness probe stays
+  down and it can never be mistaken for a working provider.
 
 ## 3. Schema and types
 
@@ -137,6 +138,9 @@ text. A helper SQL function converts to `timestamptz` for operators.
 **Strings and NUL.** PostgreSQL `text` cannot hold U+0000, which is valid
 UTF-8 and so allowed by the contract's wire rules. The adapter refuses such a
 string with `ErrValidation` and commits nothing (see section 10, question 1).
+This blocks completion: layer 10 does not remove the incomplete-build guard
+until the contract excludes U+0000, or, if it keeps it, until the affected
+columns store such strings losslessly.
 
 **Case-insensitive matching** (`SearchTranscript`, memory search,
 `ReasonContains`) follows SQLite: ASCII-only case folding and `LIKE` with
@@ -304,9 +308,11 @@ every host it may try is reached with `sslmode=verify-full`. Tokens are
 never logged.
 
 **Passwords** (`--auth=password`, from a mounted file) are for local and CI
-databases only. The adapter refuses password authentication to an
-`*.postgres.database.azure.com` host, so a stored password cannot reach an
-Azure server by accident.
+databases only, and the check fails closed. Every host the connection may
+try must be a loopback address, a Unix socket or a host the operator names
+with `--password-host`; any other host is refused, so a DNS alias or an
+address cannot carry a stored password to an Azure server. An
+`*.postgres.database.azure.com` host is refused even when named.
 
 **Pools.** Two `pgxpool` pools on direct connections (port 5432):
 
