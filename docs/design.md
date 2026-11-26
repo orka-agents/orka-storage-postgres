@@ -142,6 +142,15 @@ This blocks completion: layer 10 does not remove the incomplete-build guard
 until the contract excludes U+0000, or, if it keeps it, until the affected
 columns store such strings losslessly.
 
+**Database encoding.** The adapter serves only a database whose server
+encoding is UTF8. `Migrate` refuses another encoding with `ErrIncompatible`
+before it creates anything. A dataset found in such a database is
+incompatible: `Describe` reports it so, and every other call, the health
+check included, returns `ErrIncompatible`. Orka's strings are UTF-8, and the
+adapter counts their bytes both in SQL (`octet_length`) and in Go (`len`),
+which agree only in UTF8. Another encoding would also refuse or convert some
+strings.
+
 **Case-insensitive matching** (`SearchTranscript`, memory search,
 `ReasonContains`) follows SQLite: ASCII-only case folding and `LIKE` with
 `%` and `_` as SQLite treats them, through an immutable `orka_ascii_lower`

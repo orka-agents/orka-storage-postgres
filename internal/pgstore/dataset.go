@@ -24,6 +24,8 @@ type datasetRecord struct {
 	applied string
 	// now is the database server's clock when the row was read.
 	now time.Time
+	// encoding is the database's server encoding.
+	encoding string
 }
 
 // lockMode says how a transaction locks the dataset row.
@@ -41,7 +43,7 @@ const (
 const datasetColumns = `dataset_id, origin, state, bootstrap_complete, installation_id, record_uid, switch_generation,
 	key_fingerprint, binding_state, bound_at, (SELECT coalesce(max(version), 0) FROM schema_migrations),
 	(SELECT coalesce(string_agg(format('%s %s %s', version, name, digest), ',' ORDER BY version), '') FROM schema_migrations),
-	clock_timestamp()`
+	clock_timestamp(), current_setting('server_encoding')`
 
 // readDataset reads the dataset row without locking it.
 func readDataset(ctx context.Context, tx pgx.Tx) (datasetRecord, error) {
@@ -77,7 +79,7 @@ func queryDataset(ctx context.Context, tx pgx.Tx, mode lockMode) (datasetRecord,
 	err := tx.QueryRow(ctx, `SELECT `+datasetColumns+` FROM dataset`+string(mode)).Scan(
 		&record.id, &origin, &state, &record.complete, &binding.installation, &binding.recordUID,
 		&binding.generation, &binding.keyFingerprint, &bindingStateText, &boundAt, &record.schemaVersion, &record.applied,
-		&record.now)
+		&record.now, &record.encoding)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return datasetRecord{}, fmt.Errorf("%w: the dataset row is missing", storagev1.ErrIncompatible)
 	}
@@ -114,8 +116,23 @@ func (r datasetRecord) compatible() bool {
 	return r.requireCompatible() == nil
 }
 
+// requireEncoding refuses a database whose server encoding is not UTF8.
+// Orka's strings are UTF-8, and the adapter counts their bytes in SQL and in
+// Go alike; another encoding would refuse or change some strings and count
+// others differently.
+func requireEncoding(encoding string) error {
+	if encoding != "UTF8" {
+		return fmt.Errorf("%w: the database encoding is %s; the adapter serves only a UTF8 database",
+			storagev1.ErrIncompatible, encoding)
+	}
+	return nil
+}
+
 // requireCompatible refuses every call on a dataset the adapter cannot serve.
 func (r datasetRecord) requireCompatible() error {
+	if err := requireEncoding(r.encoding); err != nil {
+		return err
+	}
 	if r.state == storagev1.DatasetIncompatible {
 		return fmt.Errorf("%w: the dataset is incompatible with this adapter", storagev1.ErrIncompatible)
 	}
