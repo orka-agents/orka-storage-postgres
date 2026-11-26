@@ -13,8 +13,9 @@ export ORKA_STORAGE_POSTGRES_TEST_DSN
 all: build test lint
 
 .PHONY: build
-build: ## Build every package
+build: ## Build every package, and the adapter into bin/
 	go build ./...
+	go build -o $(LOCALBIN)/orka-storage-postgres ./cmd/orka-storage-postgres
 
 .PHONY: generate
 generate: ## Regenerate the stubs of unported contract methods
