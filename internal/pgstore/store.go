@@ -214,8 +214,9 @@ func (srv server) durability(declared storagev1.DurabilityClass) storagev1.Durab
 }
 
 // metadataTables hold the dataset's identity and bookkeeping, not records:
-// they do not make a dataset non-empty.
-var metadataTables = []string{"dataset", "schema_migrations", "write_watermark"}
+// they do not make a dataset non-empty. message_ids is the message ID
+// counter, which SQLite keeps in its own sqlite_sequence table.
+var metadataTables = []string{"dataset", "message_ids", "schema_migrations", "write_watermark"}
 
 // datasetHasRecords reports whether any table of the dataset other than its
 // metadata holds a row: an application, artifact or control record.

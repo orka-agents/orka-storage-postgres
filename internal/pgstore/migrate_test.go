@@ -3,6 +3,7 @@ package pgstore_test
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io/fs"
 	"os"
 	"sync"
@@ -21,6 +22,7 @@ import (
 // digest of every file applied to them; a change is a new file.
 var releasedSchemaFiles = map[string]string{
 	"0001_foundation.sql": "f6bc85cac05436788ee70bc44ceb003e574145b94281284461532b2854ddf0b4",
+	"0002_task_data.sql":  "698a603c040d7ef0fc7f854dbd037ca4f2f2f0e87092a87f73a0d859bf543d92",
 }
 
 func TestReleasedSchemaFilesNeverChange(t *testing.T) {
@@ -48,6 +50,31 @@ func TestMigrateWaitsForTheCommitFlush(t *testing.T) {
 	var setting string
 	require.NoError(t, conn.QueryRow(t.Context(), `SELECT current_setting('synchronous_commit')`).Scan(&setting))
 	require.Equal(t, "on", setting, "Migrate commits with synchronous_commit on")
+}
+
+// A dataset created at any earlier version is refused as incompatible until
+// Migrate upgrades it, and then served.
+func TestEveryEarlierVersionUpgrades(t *testing.T) {
+	for version := 1; version < pgstore.SchemaVersion(); version++ {
+		t.Run(fmt.Sprintf("from version %d", version), func(t *testing.T) {
+			dsn := pgtest.DSN(t)
+			schema := pgtest.NewSchema(t, dsn)
+			require.NoError(t, pgstore.MigrateToVersionForTest(t.Context(), pgtest.Conn(t, dsn), schema, version))
+			store := openStore(t, datasetLocation{dsn: dsn, schema: schema})
+			info, err := store.Describe(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, storagev1.DatasetIncompatible, info.State)
+
+			require.NoError(t, pgstore.Migrate(t.Context(), pgtest.Conn(t, dsn), schema))
+			upgraded, err := store.Describe(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, storagev1.DatasetReady, upgraded.State)
+			require.Equal(t, info.DatasetID, upgraded.DatasetID)
+			require.Equal(t, fmt.Sprintf("postgres/%d", pgstore.SchemaVersion()), upgraded.SchemaVersion)
+			epoch := advance(t, store)
+			require.NoError(t, store.SaveResult(writeContext(t, store, epoch, "SaveResult"), namespace, taskName, []byte("result")))
+		})
+	}
 }
 
 func TestMigrateIsIdempotent(t *testing.T) {
@@ -108,7 +135,8 @@ func TestMigrateFinishesAnInterruptedMigration(t *testing.T) {
 
 func TestMigrateRefusesADatasetItCannotServe(t *testing.T) {
 	for name, change := range map[string]string{
-		"a newer schema version":      `INSERT INTO schema_migrations (version, name, digest) VALUES (2, 'future', 'f')`,
+		"a newer schema version": fmt.Sprintf(`INSERT INTO schema_migrations (version, name, digest) VALUES (%d, 'future', 'f')`,
+			pgstore.SchemaVersion()+1),
 		"a changed applied migration": `UPDATE schema_migrations SET digest = 'changed' WHERE version = 1`,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -137,7 +165,7 @@ func TestAnotherSchemaIsIncompatible(t *testing.T) {
 			`INSERT INTO schema_migrations (version, name, digest) VALUES (1000, 'future', 'f')`, "postgres/1000",
 		},
 		"a changed applied migration": {
-			`UPDATE schema_migrations SET digest = 'changed' WHERE version = 1`, "postgres/1",
+			`UPDATE schema_migrations SET digest = 'changed' WHERE version = 1`, fmt.Sprintf("postgres/%d", pgstore.SchemaVersion()),
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

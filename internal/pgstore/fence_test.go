@@ -15,9 +15,11 @@ import (
 	"github.com/orka-agents/orka-storage-postgres/internal/pgtest"
 )
 
-// advance moves the dataset's controller epoch and returns its fence.
-func advance(t *testing.T, store *pgstore.Store, epoch int64, holder string) storagev1.ControllerEpochFence {
+// advance moves the dataset's controller epoch to 1, held by holder-a, and
+// returns its fence.
+func advance(t *testing.T, store *pgstore.Store) storagev1.ControllerEpochFence {
 	t.Helper()
+	const epoch, holder = 1, "holder-a"
 	_, err := store.AdvanceControllerEpoch(t.Context(), advanceRequest(t, store, epoch, holder))
 	require.NoError(t, err)
 	return storagev1.ControllerEpochFence{Name: storagev1.DefaultControllerEpochName, Epoch: epoch, HolderID: holder}
@@ -33,16 +35,23 @@ func watermarkWrite(t *testing.T, store *pgstore.Store, fence storagev1.Controll
 	return storagev1.WithWriteEnvelope(t.Context(), envelope)
 }
 
-// holdLock opens a transaction on its own connection that runs statement to
-// take a lock, and returns a function that ends the transaction.
-func holdLock(t *testing.T, store *pgstore.Store, statement string) (release func()) {
+// datasetConn opens a connection of its own whose search path is store's
+// dataset schema.
+func datasetConn(t *testing.T, store *pgstore.Store) *pgx.Conn {
 	t.Helper()
 	location, ok := locations.Load(store)
 	require.True(t, ok)
 	conn := pgtest.Conn(t, location.(datasetLocation).dsn)
 	_, err := conn.Exec(t.Context(), `SET search_path TO `+pgx.Identifier{location.(datasetLocation).schema}.Sanitize())
 	require.NoError(t, err)
-	tx, err := conn.Begin(t.Context())
+	return conn
+}
+
+// holdLock opens a transaction on its own connection that runs statement to
+// take a lock, and returns a function that ends the transaction.
+func holdLock(t *testing.T, store *pgstore.Store, statement string) (release func()) {
+	t.Helper()
+	tx, err := datasetConn(t, store).Begin(t.Context())
 	require.NoError(t, err)
 	_, err = tx.Exec(t.Context(), statement)
 	require.NoError(t, err)
@@ -68,7 +77,7 @@ func waitForLockWaiter(t *testing.T, store *pgstore.Store, fragment string) {
 // the write commits: its checks came before the advance.
 func TestAdvanceWaitsForWritesInProgress(t *testing.T) {
 	store := newDataset(t)
-	fence := advance(t, store, 1, "holder-a")
+	fence := advance(t, store)
 
 	// The write takes the dataset row for share, then waits on the
 	// watermark row.
@@ -106,7 +115,7 @@ func TestAdvanceWaitsForWritesInProgress(t *testing.T) {
 // after the advance commits, and is refused under the old fence.
 func TestWriteBehindAnAdvanceIsFenced(t *testing.T) {
 	store := newDataset(t)
-	fence := advance(t, store, 1, "holder-a")
+	fence := advance(t, store)
 
 	// The advance takes the dataset row for update, then waits on the epoch
 	// row.
@@ -142,7 +151,7 @@ func TestWriteBehindAnAdvanceIsFenced(t *testing.T) {
 // fenced, and goes through once the dataset is ready again.
 func TestWriteBehindAMigrationIsNotReady(t *testing.T) {
 	store := newDataset(t)
-	fence := advance(t, store, 1, "holder-a")
+	fence := advance(t, store)
 	require.NoError(t, pgstore.SetDatasetStateForTest(t.Context(), store, storagev1.DatasetMigrating))
 	_, err := store.AdvanceWriteWatermark(watermarkWrite(t, store, fence))
 	require.ErrorIs(t, err, storagev1.ErrNotReady)

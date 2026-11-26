@@ -79,8 +79,9 @@ func Conn(t testing.TB, dsn string) *pgx.Conn {
 }
 
 // Pool opens a pool to schema on the test database, with the session
-// settings the adapter's pools use, and closes it when the test ends.
-func Pool(t testing.TB, dsn, schema string, maxConns int32) *pgxpool.Pool {
+// settings the adapter's pools use, and closes it when the test ends. Each
+// configure function then adjusts the pool's configuration.
+func Pool(t testing.TB, dsn, schema string, maxConns int32, configure ...func(*pgxpool.Config)) *pgxpool.Pool {
 	t.Helper()
 	config, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
@@ -91,6 +92,9 @@ func Pool(t testing.TB, dsn, schema string, maxConns int32) *pgxpool.Pool {
 	}
 	config.ConnConfig.RuntimeParams["application_name"] = "orka-storage-postgres-test"
 	config.MaxConns = maxConns
+	for _, configure := range configure {
+		configure(config)
+	}
 	pool, err := pgxpool.NewWithConfig(t.Context(), config)
 	if err != nil {
 		t.Fatalf("open the test pool: %v", err)

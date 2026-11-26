@@ -104,7 +104,13 @@ func SchemaVersion() int {
 // with ErrNotReady until it is ready again. A crash leaves the dataset
 // migrating until Migrate runs again. Migrate leaves conn's search_path set
 // to schema and its synchronous_commit on.
-func Migrate(ctx context.Context, conn *pgx.Conn, schema string) (err error) {
+func Migrate(ctx context.Context, conn *pgx.Conn, schema string) error {
+	return migrateWith(ctx, conn, schema, migrations)
+}
+
+// migrateWith is Migrate with the schema files in set, the first of
+// migrations. Tests pass fewer to create a dataset at an earlier version.
+func migrateWith(ctx context.Context, conn *pgx.Conn, schema string, set []migration) (err error) {
 	if schema == "" {
 		return errors.New("pgstore: a dataset schema is required")
 	}
@@ -137,9 +143,9 @@ func Migrate(ctx context.Context, conn *pgx.Conn, schema string) (err error) {
 		return fmt.Errorf("look for an existing dataset: %w", err)
 	}
 	if !exists {
-		return createDataset(ctx, conn)
+		return createDataset(ctx, conn, set)
 	}
-	return upgradeDataset(ctx, conn)
+	return upgradeDataset(ctx, conn, set)
 }
 
 // migrationLockKey derives the advisory lock key of a schema's migrations.
@@ -149,9 +155,9 @@ func migrationLockKey(schema string) int64 {
 	return int64(hash.Sum64())
 }
 
-// createDataset applies every schema file and creates the dataset row in one
-// transaction, so no one sees a half-created dataset.
-func createDataset(ctx context.Context, conn *pgx.Conn) error {
+// createDataset applies every schema file of set and creates the dataset row
+// in one transaction, so no one sees a half-created dataset.
+func createDataset(ctx context.Context, conn *pgx.Conn, set []migration) error {
 	return pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `CREATE TABLE schema_migrations (
 			version integer PRIMARY KEY,
@@ -161,7 +167,7 @@ func createDataset(ctx context.Context, conn *pgx.Conn) error {
 		)`); err != nil {
 			return fmt.Errorf("create schema_migrations: %w", err)
 		}
-		for _, m := range migrations {
+		for _, m := range set {
 			if err := applyMigration(ctx, tx, m); err != nil {
 				return err
 			}
@@ -186,8 +192,8 @@ func createDataset(ctx context.Context, conn *pgx.Conn) error {
 	})
 }
 
-// upgradeDataset applies the schema files a dataset lacks.
-func upgradeDataset(ctx context.Context, conn *pgx.Conn) error {
+// upgradeDataset applies the schema files of set a dataset lacks.
+func upgradeDataset(ctx context.Context, conn *pgx.Conn, set []migration) error {
 	rows, err := conn.Query(ctx, `SELECT version, name, digest FROM schema_migrations ORDER BY version`)
 	if err != nil {
 		return fmt.Errorf("read applied migrations: %w", err)
@@ -204,11 +210,11 @@ func upgradeDataset(ctx context.Context, conn *pgx.Conn) error {
 		if m.version != i+1 {
 			return fmt.Errorf("%w: applied migrations are not contiguous at version %d", storagev1.ErrIncompatible, m.version)
 		}
-		if m.version > len(migrations) {
+		if m.version > len(set) {
 			return fmt.Errorf("%w: the dataset has schema version %d, newer than this adapter's %d",
-				storagev1.ErrIncompatible, len(applied), len(migrations))
+				storagev1.ErrIncompatible, len(applied), len(set))
 		}
-		if known := migrations[i]; m.name != known.name || m.digest != known.digest {
+		if known := set[i]; m.name != known.name || m.digest != known.digest {
 			return fmt.Errorf("%w: applied migration %d (%s) differs from this adapter's %s",
 				storagev1.ErrIncompatible, m.version, m.name, known.name)
 		}
@@ -222,7 +228,7 @@ func upgradeDataset(ctx context.Context, conn *pgx.Conn) error {
 	default:
 		return fmt.Errorf("%w: the dataset is %s and cannot be migrated", storagev1.ErrNotReady, state)
 	}
-	pending := migrations[len(applied):]
+	pending := set[len(applied):]
 	if len(pending) > 0 {
 		if err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
 			return setDatasetState(ctx, tx, storagev1.DatasetMigrating)

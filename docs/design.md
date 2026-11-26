@@ -201,10 +201,8 @@ every change to such a row is an `UPDATE` of it:
 
 | Guard | Read `FOR SHARE` by | Updated by |
 | --- | --- | --- |
-| `dataset` row (state, binding, guard generation) | every write and `ResolveOperation` | `AdvanceControllerEpoch`, migration, import, bind, detach |
-| `controller_epochs` row of the envelope's fence | every write | `AdvanceControllerEpoch`, `SyncControllerEpochMirror` |
-| Task data generation rows (namespace and Task) | fenced Task data operations | cleanup deletions, `DeleteTaskJobRevocations` |
-| Task Job guard row | operations fenced by Job authority | `RevokeTaskJob` |
+| `dataset` row (state, binding, guard generation) | every write and `ResolveOperation` | `AdvanceControllerEpoch`, `SyncControllerEpochMirror`, migration, import, bind, detach |
+| `task_data_namespaces` row of the namespace (created at generation 0 when missing) | writes that carry a Task data fence, for the fence's namespace and its Jobs' | cleanup deletions and `DeleteTaskJobRevocations` (generation), `RevokeTaskJob` and `ReleaseTaskDataFence` (revision) |
 
 An advance waits for writes that hold the guard to finish. A write that
 began before the advance and reaches the guard after it gets a serialization
@@ -250,7 +248,12 @@ whose holder is about to roll back.
 event sequences, usage accounting order) come from a counter row per stream,
 incremented in the inserting transaction. The row lock serializes
 allocation, so sequence order is commit order, which a database sequence does
-not give.
+not give: with a sequence, a send that took a higher ID could commit first,
+and a reader could consume it before the lower one appears. Message IDs use
+one counter row for the dataset, so they stay unique across namespaces as
+they are in the SQLite engine. A send takes its ID last, so the row is held
+only until the commit; concurrent sends queue on it and the runner retries
+the serialization failures that follow.
 
 **Bounded reads.** Message batches stop at `MaxMessageBatch` messages or
 before `MaxMessageBatchBytes`, using a running sum ordered by message ID.
