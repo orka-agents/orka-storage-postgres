@@ -15,9 +15,11 @@ import (
 	"github.com/orka-agents/orka-storage-postgres/internal/pgtest"
 )
 
-// advance moves the dataset's controller epoch and returns its fence.
-func advance(t *testing.T, store *pgstore.Store, epoch int64, holder string) storagev1.ControllerEpochFence {
+// advance moves the dataset's controller epoch to 1, held by holder, and
+// returns its fence.
+func advance(t *testing.T, store *pgstore.Store, holder string) storagev1.ControllerEpochFence {
 	t.Helper()
+	const epoch = 1
 	_, err := store.AdvanceControllerEpoch(t.Context(), advanceRequest(t, store, epoch, holder))
 	require.NoError(t, err)
 	return storagev1.ControllerEpochFence{Name: storagev1.DefaultControllerEpochName, Epoch: epoch, HolderID: holder}
@@ -68,7 +70,7 @@ func waitForLockWaiter(t *testing.T, store *pgstore.Store, fragment string) {
 // the write commits: its checks came before the advance.
 func TestAdvanceWaitsForWritesInProgress(t *testing.T) {
 	store := newDataset(t)
-	fence := advance(t, store, 1, "holder-a")
+	fence := advance(t, store, "holder-a")
 
 	// The write takes the dataset row for share, then waits on the
 	// watermark row.
@@ -106,7 +108,7 @@ func TestAdvanceWaitsForWritesInProgress(t *testing.T) {
 // after the advance commits, and is refused under the old fence.
 func TestWriteBehindAnAdvanceIsFenced(t *testing.T) {
 	store := newDataset(t)
-	fence := advance(t, store, 1, "holder-a")
+	fence := advance(t, store, "holder-a")
 
 	// The advance takes the dataset row for update, then waits on the epoch
 	// row.
@@ -142,7 +144,7 @@ func TestWriteBehindAnAdvanceIsFenced(t *testing.T) {
 // fenced, and goes through once the dataset is ready again.
 func TestWriteBehindAMigrationIsNotReady(t *testing.T) {
 	store := newDataset(t)
-	fence := advance(t, store, 1, "holder-a")
+	fence := advance(t, store, "holder-a")
 	require.NoError(t, pgstore.SetDatasetStateForTest(t.Context(), store, storagev1.DatasetMigrating))
 	_, err := store.AdvanceWriteWatermark(watermarkWrite(t, store, fence))
 	require.ErrorIs(t, err, storagev1.ErrNotReady)
