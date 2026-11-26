@@ -313,3 +313,50 @@ func TestSnippetsFindTheMatchAfterWideningLetters(t *testing.T) {
 	require.Len(t, hits, 1)
 	require.Contains(t, hits[0].Snippet, "needle")
 }
+
+// A chat turn's release that removes the empty Session it created deletes
+// Task data, so it advances the namespace's cleanup generation; a release
+// that only clears the reservation does not.
+func TestReleasingAnEmptyChatSessionAdvancesTheCleanupGeneration(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	reserve := func(name string) {
+		t.Helper()
+		_, err := store.AcquireChatTurn(writeContext(t, store, epoch, "AcquireChatTurn"), storagev1.AcquireChatTurnRequest{
+			Session: &storagev1.SessionRecord{Namespace: namespace, Name: name, SessionType: storagev1.SessionTypeChat},
+			TurnID:  "turn-1", Now: requestTime, ExpiresAt: requestTime.Add(time.Minute),
+		})
+		require.NoError(t, err)
+	}
+	release := func(name string) {
+		t.Helper()
+		require.NoError(t, store.ReleaseChatTurn(writeContext(t, store, epoch, "ReleaseChatTurn"), namespace, name, "turn-1", true))
+	}
+
+	reserve("kept")
+	require.NoError(t, store.AppendMessages(writeContext(t, store, epoch, "AppendMessages"), namespace, "kept",
+		[]storagev1.SessionMessage{{ID: "m1", Role: "user", Content: "history"}}))
+	fence, _, err := store.ResolveTaskDataFence(t.Context(), namespace, "")
+	require.NoError(t, err)
+	release("kept")
+	require.NoError(t, store.CheckTaskDataFence(t.Context(), fence), "clearing a reservation deletes nothing")
+
+	reserve("empty")
+	release("empty")
+	_, err = store.GetSession(t.Context(), namespace, "empty")
+	require.ErrorIs(t, err, storagev1.ErrNotFound)
+	require.ErrorIs(t, store.CheckTaskDataFence(t.Context(), fence), storagev1.ErrTaskDataCleanupChanged)
+}
+
+// A fenced append to a Session that no longer exists is fenced, as its
+// owner no longer holds the lock; an unfenced append finds no Session.
+func TestOwnerAppendToAMissingSessionIsFenced(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	owner := storagev1.SessionOwnerWrite{Namespace: namespace, Name: "gone", OwnerName: "task-a", OwnerUID: "uid-a", Now: requestTime}
+	messages := []storagev1.SessionMessage{{ID: "m1", Role: "user", Content: "late"}}
+	require.ErrorIs(t, store.AppendMessagesWithLock(writeContext(t, store, epoch, "AppendMessagesWithLock"), owner, messages),
+		storagev1.ErrFenced)
+	require.ErrorIs(t, store.AppendMessages(writeContext(t, store, epoch, "AppendMessages"), namespace, "gone", messages),
+		storagev1.ErrNotFound)
+}

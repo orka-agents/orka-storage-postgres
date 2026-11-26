@@ -96,7 +96,10 @@ func (s *Store) ReleaseChatTurn(ctx context.Context, namespace, name, turnID str
 					return noResult{}, fmt.Errorf("remove empty chat session %s/%s: %w", namespace, name, err)
 				}
 				if deleted.RowsAffected() == 1 {
-					return noResult{}, nil
+					// Removing a Session deletes Task data, so it advances
+					// the namespace's cleanup generation, as DeleteSession
+					// does.
+					return noResult{}, advanceTaskDataCleanup(ctx, tx, namespace)
 				}
 			}
 			if _, err := tx.Exec(ctx, `UPDATE sessions SET chat_turn_id = '', chat_turn_expires_at = NULL

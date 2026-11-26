@@ -54,6 +54,10 @@ func appendSessionMessages(
 	messages []storagev1.SessionMessage, now time.Time,
 ) error {
 	guard, err := lockSession(ctx, tx, namespace, name)
+	if owner != nil && errors.Is(err, storagev1.ErrNotFound) {
+		// A Session that is gone has no lock for the owner to hold.
+		return storagev1.FencedErrorf("session %s/%s lock owner changed or expired", namespace, name)
+	}
 	if err != nil {
 		return err
 	}
