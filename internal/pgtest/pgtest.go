@@ -6,7 +6,9 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -101,4 +103,43 @@ func Pool(t testing.TB, dsn, schema string, maxConns int32, configure ...func(*p
 	}
 	t.Cleanup(pool.Close)
 	return pool
+}
+
+// NewDatabase creates a database with the server encoding encoding and the C
+// locale on the test server, drops it when the test ends, and returns a
+// connection string for it. The test role must be allowed to create
+// databases.
+func NewDatabase(t testing.TB, dsn, encoding string) string {
+	t.Helper()
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		t.Fatal(err)
+	}
+	name := "orka_test_" + hex.EncodeToString(b[:])
+	if _, err := Conn(t, dsn).Exec(t.Context(), `CREATE DATABASE `+pgx.Identifier{name}.Sanitize()+
+		` WITH TEMPLATE template0 ENCODING '`+encoding+`' LC_COLLATE 'C' LC_CTYPE 'C'`); err != nil {
+		t.Fatalf("create database %s: %v", name, err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		conn, err := pgx.Connect(ctx, dsn)
+		if err != nil {
+			t.Errorf("connect to drop database %s: %v", name, err)
+			return
+		}
+		defer func() { _ = conn.Close(ctx) }()
+		if _, err := conn.Exec(ctx, `DROP DATABASE IF EXISTS `+pgx.Identifier{name}.Sanitize()+` WITH (FORCE)`); err != nil {
+			t.Errorf("drop database %s: %v", name, err)
+		}
+	})
+	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
+		u, err := url.Parse(dsn)
+		if err != nil {
+			t.Fatalf("parse %s: %v", DSNEnv, err)
+		}
+		u.Path = "/" + name
+		return u.String()
+	}
+	return dsn + " dbname=" + name
 }

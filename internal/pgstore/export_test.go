@@ -19,3 +19,9 @@ func SetDatasetStateForTest(ctx context.Context, s *Store, state storagev1.Datas
 func MigrateToVersionForTest(ctx context.Context, conn *pgx.Conn, schema string, version int) error {
 	return migrateWith(ctx, conn, schema, migrations[:version])
 }
+
+// MigrateAnyEncodingForTest is Migrate without its check of the database
+// encoding, so a test can place a dataset in a database Migrate refuses.
+func MigrateAnyEncodingForTest(ctx context.Context, conn *pgx.Conn, schema string) error {
+	return migrateWith(ctx, conn, schema, migrations)
+}
