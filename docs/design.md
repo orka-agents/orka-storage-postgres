@@ -144,8 +144,9 @@ columns store such strings losslessly.
 
 **Case-insensitive matching** (`SearchTranscript`, memory search,
 `ReasonContains`) follows SQLite: ASCII-only case folding and `LIKE` with
-`%` and `_` as SQLite treats them, through an immutable `orka_ascii_lower`
-SQL function, so results do not depend on the server's locale.
+`%` and `_` as SQLite treats them. PostgreSQL's `lower` under `COLLATE "C"`
+changes ASCII letters only, whatever the server's locale, and `LIKE ...
+ESCAPE ''` has no escape character, as SQLite's `LIKE` has none.
 
 ## 4. Migrations
 

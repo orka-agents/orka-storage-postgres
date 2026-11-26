@@ -249,3 +249,19 @@ func TestTranscriptOrdersBeyondThirtyTwoBitsLoad(t *testing.T) {
 	require.Len(t, through, 1)
 	require.EqualValues(t, 1<<40, through[0].Order)
 }
+
+// Search folds ASCII letters only, as the SQLite engine does: an upper-case
+// ASCII letter matches its lower case, a non-ASCII one does not.
+func TestSearchFoldsASCIIOnly(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "folding")
+	require.NoError(t, store.AppendMessages(writeContext(t, store, epoch, "AppendMessages"), namespace, "folding",
+		[]storagev1.SessionMessage{{ID: "m1", Role: "user", Content: "RIVERS near the ÉCOLE"}}))
+	hits, err := store.SearchTranscript(t.Context(), storagev1.TranscriptSearchFilter{Namespace: namespace, Query: "rivers"})
+	require.NoError(t, err)
+	require.Len(t, hits, 1)
+	hits, err = store.SearchTranscript(t.Context(), storagev1.TranscriptSearchFilter{Namespace: namespace, Query: "école"})
+	require.NoError(t, err)
+	require.Empty(t, hits)
+}
