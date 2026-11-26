@@ -160,12 +160,27 @@ func messageIDs(messages []storagev1.Message) []int64 {
 
 const messageColumns = `id, from_task, to_task, parent_task, content, created_at`
 
+// selectUnreadMessages reads a batch of a Task's inbox. The database stops
+// the batch at MaxMessageBatchBytes as scanMessageBatch does, counting the
+// same bytes, so it sends no content past the batch: closing the rows would
+// otherwise still receive every message up to limit.
 func selectUnreadMessages(
 	ctx context.Context, tx pgx.Tx, namespace, taskName, parentTask string, limit int,
 ) ([]storagev1.Message, error) {
-	rows, err := tx.Query(ctx, `SELECT `+messageColumns+` FROM messages
-		WHERE namespace = $1 AND NOT read AND from_task <> $2 AND parent_task = $3 AND (to_task = $2 OR to_task = '*')
-		ORDER BY id LIMIT $4`, namespace, taskName, parentTask, limit)
+	rows, err := tx.Query(ctx, `WITH candidates AS (
+			SELECT id, octet_length(content) + greatest(0, octet_length(namespace) + octet_length(from_task)
+				+ octet_length(to_task) + octet_length(parent_task) - $5) AS size
+			FROM messages
+			WHERE namespace = $1 AND NOT read AND from_task <> $2 AND parent_task = $3 AND (to_task = $2 OR to_task = '*')
+			ORDER BY id LIMIT $4
+		), batch AS (
+			SELECT id, row_number() OVER running AS position, sum(size) OVER running AS total
+			FROM candidates WINDOW running AS (ORDER BY id ROWS UNBOUNDED PRECEDING)
+		)
+		SELECT `+messageColumns+` FROM messages JOIN batch USING (id)
+		WHERE position = 1 OR total <= $6
+		ORDER BY id`,
+		namespace, taskName, parentTask, limit, 4*storagev1.MaxControlIdentifierBytes, storagev1.MaxMessageBatchBytes)
 	if err != nil {
 		return nil, fmt.Errorf("read unread messages: %w", err)
 	}

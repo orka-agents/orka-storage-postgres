@@ -1,9 +1,13 @@
 package pgstore_test
 
 import (
+	"context"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	storagev1 "github.com/orka-agents/orka/pkg/storage/v1"
 	"github.com/stretchr/testify/require"
 
@@ -101,4 +105,62 @@ func TestDeleteParentMessagesUsesAnIndexOnTheParent(t *testing.T) {
 		indexed = indexed || strings.Contains(line, "Index Cond") && strings.Contains(line, "parent_task")
 	}
 	require.True(t, indexed, "plan:\n%s", strings.Join(plan, "\n"))
+}
+
+// inboxRows records how many rows the server sent for each inbox read.
+type inboxRows struct {
+	mu   sync.Mutex
+	sent []int64
+}
+
+type inboxReadKey struct{}
+
+func (r *inboxRows) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	if strings.Contains(data.SQL, "NOT read") {
+		return context.WithValue(ctx, inboxReadKey{}, true)
+	}
+	return ctx
+}
+
+func (r *inboxRows) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryEndData) {
+	if ctx.Value(inboxReadKey{}) == nil || data.Err != nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.sent = append(r.sent, data.CommandTag.RowsAffected())
+}
+
+// take returns the counts recorded since the last call.
+func (r *inboxRows) take() []int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	sent := r.sent
+	r.sent = nil
+	return sent
+}
+
+// An inbox read applies the batch's byte limit in the database, so the
+// server does not send the messages past it only for the provider to drop
+// them.
+func TestInboxReadsStopAtTheByteLimitInTheDatabase(t *testing.T) {
+	rows := &inboxRows{}
+	store := newDataset(t, func(config *pgxpool.Config) { config.ConnConfig.Tracer = rows })
+	epoch := advance(t, store)
+	const batch = storagev1.MaxMessageBatchBytes / storagev1.MaxMessageContentBytes
+	for range batch + 2 {
+		msg := inboxMessage(strings.Repeat("x", storagev1.MaxMessageContentBytes))
+		require.NoError(t, store.SendMessage(writeContext(t, store, epoch, "SendMessage"), msg))
+	}
+
+	listed, err := store.ListUnreadMessages(t.Context(), namespace, taskName, "parent-1", 0)
+	require.NoError(t, err)
+	require.Len(t, listed, batch)
+	require.Equal(t, []int64{batch}, rows.take(), "rows the server sent for the listing")
+
+	consumed, err := store.ConsumeMessages(writeContext(t, store, epoch, "ConsumeMessages"),
+		storagev1.ConsumeMessagesRequest{Namespace: namespace, TaskName: taskName, ParentTask: "parent-1"})
+	require.NoError(t, err)
+	require.Len(t, consumed, batch)
+	require.Equal(t, []int64{batch}, rows.take(), "rows the server sent for the consuming read")
 }

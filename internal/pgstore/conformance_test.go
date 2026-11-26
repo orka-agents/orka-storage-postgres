@@ -6,6 +6,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	storagev1 "github.com/orka-agents/orka/pkg/storage/v1"
 	"github.com/orka-agents/orka/pkg/storage/v1/storagetest"
 	"github.com/orka-agents/orka/pkg/storage/v1/wire/wiretest"
@@ -25,12 +26,13 @@ type datasetLocation struct {
 var locations sync.Map // *pgstore.Store -> datasetLocation
 
 // openStore opens a provider over an existing dataset, with pools
-// configured as the adapter configures its own.
-func openStore(t *testing.T, location datasetLocation) *pgstore.Store {
+// configured as the adapter configures its own, then by each configure
+// function.
+func openStore(t *testing.T, location datasetLocation, configure ...func(*pgxpool.Config)) *pgstore.Store {
 	t.Helper()
 	store, err := pgstore.New(pgstore.Config{
-		Main:    pgtest.Pool(t, location.dsn, location.schema, 4),
-		Control: pgtest.Pool(t, location.dsn, location.schema, 2),
+		Main:    pgtest.Pool(t, location.dsn, location.schema, 4, configure...),
+		Control: pgtest.Pool(t, location.dsn, location.schema, 2, configure...),
 	})
 	require.NoError(t, err)
 	locations.Store(store, location)
@@ -39,12 +41,12 @@ func openStore(t *testing.T, location datasetLocation) *pgstore.Store {
 }
 
 // newDataset migrates a new schema and opens a provider over it.
-func newDataset(t *testing.T) *pgstore.Store {
+func newDataset(t *testing.T, configure ...func(*pgxpool.Config)) *pgstore.Store {
 	t.Helper()
 	dsn := pgtest.DSN(t)
 	schema := pgtest.NewSchema(t, dsn)
 	require.NoError(t, pgstore.Migrate(t.Context(), pgtest.Conn(t, dsn), schema))
-	return openStore(t, datasetLocation{dsn: dsn, schema: schema})
+	return openStore(t, datasetLocation{dsn: dsn, schema: schema}, configure...)
 }
 
 // conformanceDataset is the suite's factory: a provider over a new dataset,
