@@ -1,0 +1,29 @@
+# Binaries
+/bin/
+/dist/
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Test output
+*.test
+*.out
+coverage.*
+/test-results/
+
+# Go workspace files
+go.work
+go.work.sum
+
+# Local environment and credentials
+.env
+.env.*
+*.pem
+*.key
+
+# Editors and OS files
+.idea/
+.vscode/
+*.swp
+.DS_Store
