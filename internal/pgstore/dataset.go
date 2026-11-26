@@ -31,6 +31,8 @@ type lockMode string
 
 const (
 	lockNone lockMode = ""
+	// lockShare is taken by every contract write and by ResolveOperation.
+	lockShare lockMode = " FOR SHARE"
 	// lockUpdate is taken by a change to the dataset row: an epoch advance,
 	// a binding change or a state change.
 	lockUpdate lockMode = " FOR UPDATE"
@@ -52,6 +54,16 @@ func readDataset(ctx context.Context, tx pgx.Tx) (datasetRecord, error) {
 // failure, and the next attempt reads the changed row.
 func lockDatasetForUpdate(ctx context.Context, tx pgx.Tx) (datasetRecord, error) {
 	return queryDataset(ctx, tx, lockUpdate)
+}
+
+// lockDatasetForShare reads the dataset row and locks it against changes
+// until the transaction ends. It is the first statement of every contract
+// write, so the write's checks and its commit are linearized with every
+// change to the dataset's fences: a change waits for the write, and a write
+// that read the row before a change committed fails with a serialization
+// failure and runs again.
+func lockDatasetForShare(ctx context.Context, tx pgx.Tx) (datasetRecord, error) {
+	return queryDataset(ctx, tx, lockShare)
 }
 
 func queryDataset(ctx context.Context, tx pgx.Tx, mode lockMode) (datasetRecord, error) {

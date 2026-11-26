@@ -10,7 +10,7 @@ import (
 
 // unimplementedMethods is how many contract methods the Store does not
 // implement yet.
-const unimplementedMethods = 280
+const unimplementedMethods = 276
 
 // AcquireChatTurn is not implemented yet.
 func (s *Store) AcquireChatTurn(context.Context, storagev1.AcquireChatTurnRequest) (r0 bool, err error) {
@@ -33,12 +33,6 @@ func (s *Store) ActivateSessionTurnProjection(context.Context, storagev1.Activat
 // AdmitGatewayEvent is not implemented yet.
 func (s *Store) AdmitGatewayEvent(context.Context, storagev1.GatewayEventAdmission) (r0 *storagev1.GatewayEvent, r1 bool, err error) {
 	err = unimplemented("AdmitGatewayEvent")
-	return
-}
-
-// AdvanceWriteWatermark is not implemented yet.
-func (s *Store) AdvanceWriteWatermark(context.Context) (r0 storagev1.WriteWatermark, err error) {
-	err = unimplemented("AdvanceWriteWatermark")
 	return
 }
 
@@ -870,12 +864,6 @@ func (s *Store) GetWorkAction(context.Context, string, string) (r0 *storagev1.Wo
 	return
 }
 
-// GetWriteWatermark is not implemented yet.
-func (s *Store) GetWriteWatermark(context.Context) (r0 storagev1.WriteWatermark, err error) {
-	err = unimplemented("GetWriteWatermark")
-	return
-}
-
 // HasGatewayTaskTombstone is not implemented yet.
 func (s *Store) HasGatewayTaskTombstone(context.Context, string, string, string) (r0 bool, err error) {
 	err = unimplemented("HasGatewayTaskTombstone")
@@ -1272,12 +1260,6 @@ func (s *Store) ProjectSessionLineage(context.Context, storagev1.SessionLineage)
 	return
 }
 
-// PruneOperationReceipts is not implemented yet.
-func (s *Store) PruneOperationReceipts(context.Context, int) (r0 int, err error) {
-	err = unimplemented("PruneOperationReceipts")
-	return
-}
-
 // PruneUsage is not implemented yet.
 func (s *Store) PruneUsage(context.Context, time.Time) (err error) {
 	err = unimplemented("PruneUsage")
@@ -1431,12 +1413,6 @@ func (s *Store) ResolveFindingIfCurrent(context.Context, string, string, string,
 // ResolveMemoryProposalApplication is not implemented yet.
 func (s *Store) ResolveMemoryProposalApplication(context.Context, string, string) (r0 storagev1.MemoryProposalApplyTarget, err error) {
 	err = unimplemented("ResolveMemoryProposalApplication")
-	return
-}
-
-// ResolveOperation is not implemented yet.
-func (s *Store) ResolveOperation(context.Context, storagev1.ResolveOperationRequest) (r0 storagev1.OperationOutcome, err error) {
-	err = unimplemented("ResolveOperation")
 	return
 }
 
