@@ -25,7 +25,9 @@ Orka. The design, and the order in which families are built, are described in
   against the dataset, its controller epoch fence and its operation receipt in the transaction
   that commits it, as the contract requires.
 - On Azure, the adapter signs in with a Microsoft Entra ID access token from workload identity,
-  refreshed before it expires. It never uses a stored password with an Azure server.
+  refreshed before it expires. It never uses a stored password with an Azure server, and it
+  sends the token only over TLS that verifies the server's certificate and host name
+  (`sslmode=verify-full`).
 - The adapter process is built on Orka's `wire/adapterkit`: TLS, client authentication by bearer
   token or mTLS, per-class concurrency limits, and health, readiness and metrics endpoints.
 
