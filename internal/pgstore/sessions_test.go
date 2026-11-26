@@ -196,3 +196,56 @@ func TestAppendRefusesTheIdentityAnchor(t *testing.T) {
 		require.ErrorIs(t, err, storagev1.ErrValidation)
 	}
 }
+
+// A rerun of ReleaseLockWithTokenUsage counts the tokens when the lock is
+// live on the rerun, even though the first attempt found it expired: one
+// attempt's decision does not leak into the next.
+func TestReleaseWithTokenUsageDecidesAgainOnARerun(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "rerun")
+	require.NoError(t, store.AcquireLock(writeContext(t, store, epoch, "AcquireLock"),
+		namespace, "rerun", "task-a", "uid-a", requestTime))
+	expired, err := datasetConn(t, store).Exec(t.Context(), `UPDATE sessions SET active_task_expires_at = $1 WHERE name = 'rerun'`,
+		"2030-01-02T03:03:05.000000000Z")
+	require.NoError(t, err)
+	require.EqualValues(t, 1, expired.RowsAffected())
+
+	// The other transaction holds the receipts, so the first attempt stops at
+	// its receipt after it has decided on the expired lock. The other
+	// transaction then makes the lock live again; the two wait for each
+	// other, and the first attempt, waiting longest, is the deadlock victim.
+	other, err := datasetConn(t, store).Begin(t.Context())
+	require.NoError(t, err)
+	_, err = other.Exec(t.Context(), `LOCK TABLE operation_receipts IN EXCLUSIVE MODE`)
+	require.NoError(t, err)
+	ctx := writeContext(t, store, epoch, "ReleaseLockWithTokenUsage")
+	owner := storagev1.SessionOwnerWrite{Namespace: namespace, Name: "rerun", OwnerName: "task-a", OwnerUID: "uid-a", Now: requestTime}
+	released := inBackground(func() error { return store.ReleaseLockWithTokenUsage(ctx, owner, 5, 7) })
+	waitForLockWaiter(t, store, "INSERT INTO operation_receipts")
+	retriesBefore := store.Retries()
+	_, err = other.Exec(t.Context(), `UPDATE sessions SET active_task_expires_at = NULL WHERE name = 'rerun'`)
+	require.NoError(t, err)
+	require.NoError(t, other.Commit(t.Context()))
+
+	require.NoError(t, <-released)
+	require.Greater(t, store.Retries(), retriesBefore, "the first attempt ran again")
+	session, err := store.GetSession(t.Context(), namespace, "rerun")
+	require.NoError(t, err)
+	require.Equal(t, 5, session.InputTokens)
+	require.Equal(t, 7, session.OutputTokens)
+	require.Empty(t, session.ActiveTask)
+}
+
+// An explicit order beyond 32 bits loads like any other.
+func TestTranscriptOrdersBeyondThirtyTwoBitsLoad(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "long")
+	require.NoError(t, store.AppendMessages(writeContext(t, store, epoch, "AppendMessages"), namespace, "long",
+		[]storagev1.SessionMessage{{ID: "far", Order: 1 << 40, Role: "user", Content: "far"}}))
+	through, err := store.LoadTranscriptThrough(t.Context(), namespace, "long", "far", 0)
+	require.NoError(t, err)
+	require.Len(t, through, 1)
+	require.EqualValues(t, 1<<40, through[0].Order)
+}

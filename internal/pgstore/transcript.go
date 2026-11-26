@@ -276,13 +276,13 @@ func loadTranscript(
 	ctx context.Context, tx pgx.Tx, namespace, name string, throughOrder int64, maxMessages int,
 ) ([]storagev1.SessionMessage, error) {
 	query := `SELECT ` + sessionMessageColumns + ` FROM session_messages
-		WHERE namespace = $1 AND session_name = $2 AND source_type <> $3 AND ($4 <= 0 OR sort_order <= $4)
+		WHERE namespace = $1 AND session_name = $2 AND source_type <> $3 AND ($4::bigint <= 0 OR sort_order <= $4::bigint)
 		ORDER BY sort_order`
 	args := []any{namespace, name, storagev1.SessionSoulAnchorSource, throughOrder}
 	if maxMessages > 0 {
 		query = `SELECT ` + sessionMessageColumns + ` FROM (
 			SELECT ` + sessionMessageColumns + ` FROM session_messages
-			WHERE namespace = $1 AND session_name = $2 AND source_type <> $3 AND ($4 <= 0 OR sort_order <= $4)
+			WHERE namespace = $1 AND session_name = $2 AND source_type <> $3 AND ($4::bigint <= 0 OR sort_order <= $4::bigint)
 			ORDER BY sort_order DESC LIMIT $5) AS latest
 			ORDER BY sort_order`
 		args = append(args, maxMessages)

@@ -451,8 +451,11 @@ func (s *Store) ReleaseLockWithTokenUsage(
 			if guard.activeTask != owner.OwnerName || guard.activeTaskUID != owner.OwnerUID {
 				return noResult{}, nil
 			}
+			// The lock's own usage counts only while the lock is live. The
+			// decision is this attempt's: a rerun decides again.
+			input, output := inputTokens, outputTokens
 			if guard.activeTaskExpiresAt != nil && !guard.activeTaskExpiresAt.After(owner.Now) {
-				inputTokens, outputTokens = 0, 0
+				input, output = 0, 0
 			}
 			updatedAt, err := encodeTime(owner.Now.UTC())
 			if err != nil {
@@ -462,7 +465,7 @@ func (s *Store) ReleaseLockWithTokenUsage(
 				SET input_tokens = input_tokens + $3, output_tokens = output_tokens + $4, updated_at = $5,
 					active_task = '', active_task_uid = '', active_task_expires_at = NULL
 				WHERE namespace = $1 AND name = $2`,
-				owner.Namespace, owner.Name, inputTokens, outputTokens, updatedAt); err != nil {
+				owner.Namespace, owner.Name, input, output, updatedAt); err != nil {
 				return noResult{}, fmt.Errorf("unlock session %s/%s: %w", owner.Namespace, owner.Name, err)
 			}
 			return noResult{}, nil
