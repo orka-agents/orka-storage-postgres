@@ -10,19 +10,7 @@ import (
 
 // unimplementedMethods is how many contract methods the Store does not
 // implement yet.
-const unimplementedMethods = 252
-
-// AcquireChatTurn is not implemented yet.
-func (s *Store) AcquireChatTurn(context.Context, storagev1.AcquireChatTurnRequest) (r0 bool, err error) {
-	err = unimplemented("AcquireChatTurn")
-	return
-}
-
-// AcquireLock is not implemented yet.
-func (s *Store) AcquireLock(context.Context, string, string, string, string, time.Time) (err error) {
-	err = unimplemented("AcquireLock")
-	return
-}
+const unimplementedMethods = 231
 
 // ActivateSessionTurnProjection is not implemented yet.
 func (s *Store) ActivateSessionTurnProjection(context.Context, storagev1.ActivateSessionTurnProjectionRequest) (r0 *storagev1.OutboxProjection, err error) {
@@ -63,18 +51,6 @@ func (s *Store) AppendExecutionEventWithPlanIfAbsent(context.Context, *storagev1
 // AppendExecutionEventsIfAbsent is not implemented yet.
 func (s *Store) AppendExecutionEventsIfAbsent(context.Context, []storagev1.ExecutionEventAppend) (r0 []storagev1.ExecutionEventAppendResult, err error) {
 	err = unimplemented("AppendExecutionEventsIfAbsent")
-	return
-}
-
-// AppendMessages is not implemented yet.
-func (s *Store) AppendMessages(context.Context, string, string, []storagev1.SessionMessage) (err error) {
-	err = unimplemented("AppendMessages")
-	return
-}
-
-// AppendMessagesWithLock is not implemented yet.
-func (s *Store) AppendMessagesWithLock(context.Context, storagev1.SessionOwnerWrite, []storagev1.SessionMessage) (err error) {
-	err = unimplemented("AppendMessagesWithLock")
 	return
 }
 
@@ -147,12 +123,6 @@ func (s *Store) CommitSealedConnectorCompletion(context.Context, storagev1.Commi
 // CommitSealedSessionTurnFinalization is not implemented yet.
 func (s *Store) CommitSealedSessionTurnFinalization(context.Context, storagev1.SealedSessionTurnFinalization) (r0 *storagev1.SessionTurn, err error) {
 	err = unimplemented("CommitSealedSessionTurnFinalization")
-	return
-}
-
-// CommitSessionTurn is not implemented yet.
-func (s *Store) CommitSessionTurn(context.Context, storagev1.CommitSessionTurnRequest) (err error) {
-	err = unimplemented("CommitSessionTurn")
 	return
 }
 
@@ -336,12 +306,6 @@ func (s *Store) CreateSealedConnectorConsent(context.Context, storagev1.CreateSe
 	return
 }
 
-// CreateSession is not implemented yet.
-func (s *Store) CreateSession(context.Context, *storagev1.SessionRecord) (err error) {
-	err = unimplemented("CreateSession")
-	return
-}
-
 // CreateSessionTurnRecord is not implemented yet.
 func (s *Store) CreateSessionTurnRecord(context.Context, storagev1.CreateSessionTurnRecordRequest) (r0 *storagev1.SessionTurn, err error) {
 	err = unimplemented("CreateSessionTurnRecord")
@@ -435,12 +399,6 @@ func (s *Store) DeleteMemory(context.Context, string, string) (err error) {
 // DeleteRepositoryMonitor is not implemented yet.
 func (s *Store) DeleteRepositoryMonitor(context.Context, string, string) (err error) {
 	err = unimplemented("DeleteRepositoryMonitor")
-	return
-}
-
-// DeleteSession is not implemented yet.
-func (s *Store) DeleteSession(context.Context, string, string, time.Time) (err error) {
-	err = unimplemented("DeleteSession")
 	return
 }
 
@@ -726,12 +684,6 @@ func (s *Store) GetSealedNativeSession(context.Context, string, string, string) 
 	return
 }
 
-// GetSession is not implemented yet.
-func (s *Store) GetSession(context.Context, string, string) (r0 *storagev1.SessionRecord, err error) {
-	err = unimplemented("GetSession")
-	return
-}
-
 // GetSessionCleanupCompletion is not implemented yet.
 func (s *Store) GetSessionCleanupCompletion(context.Context, string, string) (r0 *storagev1.SessionCleanupCompletion, err error) {
 	err = unimplemented("GetSessionCleanupCompletion")
@@ -750,12 +702,6 @@ func (s *Store) GetSessionCleanupIntent(context.Context, string, string) (r0 *st
 	return
 }
 
-// GetSessionCreatedAt is not implemented yet.
-func (s *Store) GetSessionCreatedAt(context.Context, string, string) (r0 time.Time, err error) {
-	err = unimplemented("GetSessionCreatedAt")
-	return
-}
-
 // GetSessionLineage is not implemented yet.
 func (s *Store) GetSessionLineage(context.Context, string, string) (r0 *storagev1.SessionLineage, err error) {
 	err = unimplemented("GetSessionLineage")
@@ -771,12 +717,6 @@ func (s *Store) GetSessionTurn(context.Context, string) (r0 *storagev1.SessionTu
 // GetSessionTurnCleanupReceipt is not implemented yet.
 func (s *Store) GetSessionTurnCleanupReceipt(context.Context, string, string, string) (r0 *storagev1.SessionTurnCleanupReceipt, err error) {
 	err = unimplemented("GetSessionTurnCleanupReceipt")
-	return
-}
-
-// GetSessionType is not implemented yet.
-func (s *Store) GetSessionType(context.Context, string, string) (r0 string, err error) {
-	err = unimplemented("GetSessionType")
 	return
 }
 
@@ -801,12 +741,6 @@ func (s *Store) HasSessionCleanupFenceForUID(context.Context, string) (r0 bool, 
 // HasSessionCleanupIntent is not implemented yet.
 func (s *Store) HasSessionCleanupIntent(context.Context, string, string) (r0 bool, err error) {
 	err = unimplemented("HasSessionCleanupIntent")
-	return
-}
-
-// IsLocked is not implemented yet.
-func (s *Store) IsLocked(context.Context, string, string, string, string, time.Time) (r0 bool, err error) {
-	err = unimplemented("IsLocked")
 	return
 }
 
@@ -1050,18 +984,6 @@ func (s *Store) ListSessionExecutionEvents(context.Context, storagev1.SessionExe
 	return
 }
 
-// ListSessions is not implemented yet.
-func (s *Store) ListSessions(context.Context, string) (r0 []storagev1.SessionMetadata, err error) {
-	err = unimplemented("ListSessions")
-	return
-}
-
-// ListSessionsPage is not implemented yet.
-func (s *Store) ListSessionsPage(context.Context, string, *storagev1.SessionPageCursor, int, string) (r0 []storagev1.SessionMetadata, r1 bool, err error) {
-	err = unimplemented("ListSessionsPage")
-	return
-}
-
 // ListTaskCounterObservations is not implemented yet.
 func (s *Store) ListTaskCounterObservations(context.Context, string, string) (r0 []storagev1.UsageObservation, err error) {
 	err = unimplemented("ListTaskCounterObservations")
@@ -1083,18 +1005,6 @@ func (s *Store) ListUsageTasksInSessions(context.Context, string, string, []stri
 // ListWorkActions is not implemented yet.
 func (s *Store) ListWorkActions(context.Context, storagev1.WorkActionFilter) (r0 []storagev1.WorkAction, r1 string, err error) {
 	err = unimplemented("ListWorkActions")
-	return
-}
-
-// LoadTranscript is not implemented yet.
-func (s *Store) LoadTranscript(context.Context, string, string, int) (r0 []storagev1.SessionMessage, err error) {
-	err = unimplemented("LoadTranscript")
-	return
-}
-
-// LoadTranscriptThrough is not implemented yet.
-func (s *Store) LoadTranscriptThrough(context.Context, string, string, string, int) (r0 []storagev1.SessionMessage, err error) {
-	err = unimplemented("LoadTranscriptThrough")
 	return
 }
 
@@ -1254,24 +1164,6 @@ func (s *Store) RegisterUsageWork(context.Context, storagev1.UsageWorkRequest) (
 	return
 }
 
-// ReleaseChatTurn is not implemented yet.
-func (s *Store) ReleaseChatTurn(context.Context, string, string, string, bool) (err error) {
-	err = unimplemented("ReleaseChatTurn")
-	return
-}
-
-// ReleaseLock is not implemented yet.
-func (s *Store) ReleaseLock(context.Context, string, string, string, string) (err error) {
-	err = unimplemented("ReleaseLock")
-	return
-}
-
-// ReleaseLockWithTokenUsage is not implemented yet.
-func (s *Store) ReleaseLockWithTokenUsage(context.Context, storagev1.SessionOwnerWrite, int, int) (err error) {
-	err = unimplemented("ReleaseLockWithTokenUsage")
-	return
-}
-
 // ReleaseMemoryConsolidationRun is not implemented yet.
 func (s *Store) ReleaseMemoryConsolidationRun(context.Context, string, string, bool) (err error) {
 	err = unimplemented("ReleaseMemoryConsolidationRun")
@@ -1374,12 +1266,6 @@ func (s *Store) ScheduleGatewayDeliveryRetry(context.Context, string, string, st
 	return
 }
 
-// SearchTranscript is not implemented yet.
-func (s *Store) SearchTranscript(context.Context, storagev1.TranscriptSearchFilter) (r0 []storagev1.TranscriptSearchResult, err error) {
-	err = unimplemented("SearchTranscript")
-	return
-}
-
 // SetMemoryDisabled is not implemented yet.
 func (s *Store) SetMemoryDisabled(context.Context, string, string, bool) (err error) {
 	err = unimplemented("SetMemoryDisabled")
@@ -1473,18 +1359,6 @@ func (s *Store) UpdateReviewSliceStatus(context.Context, string, string, string,
 // UpdateScanRun is not implemented yet.
 func (s *Store) UpdateScanRun(context.Context, *storagev1.ScanRun) (err error) {
 	err = unimplemented("UpdateScanRun")
-	return
-}
-
-// UpdateTokenCounts is not implemented yet.
-func (s *Store) UpdateTokenCounts(context.Context, string, string, int, int) (err error) {
-	err = unimplemented("UpdateTokenCounts")
-	return
-}
-
-// UpdateTokenCountsWithLock is not implemented yet.
-func (s *Store) UpdateTokenCountsWithLock(context.Context, storagev1.SessionOwnerWrite, int, int) (err error) {
-	err = unimplemented("UpdateTokenCountsWithLock")
 	return
 }
 

@@ -1,0 +1,198 @@
+package pgstore_test
+
+import (
+	"fmt"
+	"testing"
+	"time"
+
+	storagev1 "github.com/orka-agents/orka/pkg/storage/v1"
+	"github.com/stretchr/testify/require"
+
+	"github.com/orka-agents/orka-storage-postgres/internal/pgstore"
+)
+
+// requestTime is the controller clock the Session tests' requests carry.
+var requestTime = time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+
+// inBackground runs write on its own goroutine and returns its outcome.
+func inBackground(write func() error) <-chan error {
+	done := make(chan error, 1)
+	go func() { done <- write() }()
+	return done
+}
+
+// createSession creates a Task Session named name in namespace.
+func createSession(t *testing.T, store *pgstore.Store, epoch storagev1.ControllerEpochFence, name string) {
+	t.Helper()
+	require.NoError(t, store.CreateSession(writeContext(t, store, epoch, "CreateSession"), &storagev1.SessionRecord{
+		Namespace: namespace, Name: name, SessionType: "task", CreatedAt: requestTime, UpdatedAt: requestTime,
+	}))
+}
+
+// holdReceipts makes every write that commits a receipt wait at its receipt
+// until release, so a test can start another write behind it.
+func holdReceipts(t *testing.T, store *pgstore.Store) (release func()) {
+	t.Helper()
+	return holdLock(t, store, `LOCK TABLE operation_receipts IN EXCLUSIVE MODE`)
+}
+
+// Once a Task has released its Session lock, a write under that lock cannot
+// commit: a write that reaches the Session behind the release is refused.
+func TestOwnerWriteBehindAReleaseIsFenced(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "locked")
+	require.NoError(t, store.AcquireLock(writeContext(t, store, epoch, "AcquireLock"),
+		namespace, "locked", "task-a", "uid-a", requestTime))
+
+	releaseCtx := writeContext(t, store, epoch, "ReleaseLock")
+	appendCtx := writeContext(t, store, epoch, "AppendMessagesWithLock")
+	owner := storagev1.SessionOwnerWrite{Namespace: namespace, Name: "locked", OwnerName: "task-a", OwnerUID: "uid-a", Now: requestTime}
+	release := holdReceipts(t, store)
+	unlocked := inBackground(func() error {
+		return store.ReleaseLock(releaseCtx, namespace, "locked", "task-a", "uid-a")
+	})
+	waitForLockWaiter(t, store, "INSERT INTO operation_receipts")
+	appended := inBackground(func() error {
+		return store.AppendMessagesWithLock(appendCtx, owner, []storagev1.SessionMessage{{ID: "late", Role: "user", Content: "late"}})
+	})
+	waitUntilBlockedOrDone(t, store, "session", func() bool { return len(appended) > 0 })
+	release()
+
+	require.NoError(t, <-unlocked)
+	require.ErrorIs(t, <-appended, storagev1.ErrFenced)
+	session, err := store.GetSession(t.Context(), namespace, "locked")
+	require.NoError(t, err)
+	require.Empty(t, session.Messages)
+}
+
+// Once a newer chat turn has taken a Session whose reservation expired, the
+// older turn cannot commit, even with a request time before its expiry.
+func TestCommitBehindANewerTurnIsRefused(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	chat := &storagev1.SessionRecord{Namespace: namespace, Name: "chat", SessionType: storagev1.SessionTypeChat}
+	_, err := store.AcquireChatTurn(writeContext(t, store, epoch, "AcquireChatTurn"), storagev1.AcquireChatTurnRequest{
+		Session: chat, TurnID: "turn-1", Now: requestTime, ExpiresAt: requestTime.Add(time.Minute),
+	})
+	require.NoError(t, err)
+
+	acquireCtx := writeContext(t, store, epoch, "AcquireChatTurn")
+	commitCtx := writeContext(t, store, epoch, "CommitSessionTurn")
+	release := holdReceipts(t, store)
+	acquired := inBackground(func() error {
+		_, err := store.AcquireChatTurn(acquireCtx, storagev1.AcquireChatTurnRequest{
+			Session: chat, TurnID: "turn-2", Now: requestTime.Add(time.Minute), ExpiresAt: requestTime.Add(2 * time.Minute),
+		})
+		return err
+	})
+	waitForLockWaiter(t, store, "INSERT INTO operation_receipts")
+	committed := inBackground(func() error {
+		return store.CommitSessionTurn(commitCtx, storagev1.CommitSessionTurnRequest{
+			Session: chat, TurnID: "turn-1", Now: requestTime.Add(30 * time.Second),
+			Messages: []storagev1.SessionMessage{{ID: "late", Role: "user", Content: "late"}},
+		})
+	})
+	waitUntilBlockedOrDone(t, store, "session", func() bool { return len(committed) > 0 })
+	release()
+
+	require.NoError(t, <-acquired)
+	require.ErrorIs(t, <-committed, storagev1.ErrConflict)
+	session, err := store.GetSession(t.Context(), namespace, "chat")
+	require.NoError(t, err)
+	require.Empty(t, session.Messages)
+}
+
+// An append that reaches a Session behind its deletion finds it gone.
+func TestAppendBehindADeleteIsNotFound(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "doomed")
+
+	deleteCtx := writeContext(t, store, epoch, "DeleteSession")
+	appendCtx := writeContext(t, store, epoch, "AppendMessages")
+	release := holdReceipts(t, store)
+	deleted := inBackground(func() error { return store.DeleteSession(deleteCtx, namespace, "doomed", requestTime) })
+	waitForLockWaiter(t, store, "INSERT INTO operation_receipts")
+	appended := inBackground(func() error {
+		return store.AppendMessages(appendCtx, namespace, "doomed", []storagev1.SessionMessage{{ID: "late", Role: "user", Content: "late"}})
+	})
+	waitUntilBlockedOrDone(t, store, "session", func() bool { return len(appended) > 0 })
+	release()
+
+	require.NoError(t, <-deleted)
+	require.ErrorIs(t, <-appended, storagev1.ErrNotFound)
+}
+
+// Concurrent appends to one Session wait for each other on its row, so each
+// takes its own order after the messages before it.
+func TestConcurrentAppendsAllCommit(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "busy")
+	const writers = 16
+	results := make([]<-chan error, writers)
+	for i := range writers {
+		ctx := writeContext(t, store, epoch, "AppendMessages")
+		msg := storagev1.SessionMessage{ID: fmt.Sprintf("m%d", i), Role: "user", Content: "hello"}
+		results[i] = inBackground(func() error {
+			return store.AppendMessages(ctx, namespace, "busy", []storagev1.SessionMessage{msg})
+		})
+	}
+	for i := range writers {
+		require.NoError(t, <-results[i])
+	}
+	session, err := store.GetSession(t.Context(), namespace, "busy")
+	require.NoError(t, err)
+	require.Equal(t, writers, session.MessageCount)
+	orders := make(map[int64]bool, writers)
+	for _, msg := range session.Messages {
+		orders[msg.Order] = true
+	}
+	require.Len(t, orders, writers)
+}
+
+// A message whose explicit order another message holds is refused with
+// ErrConflict, and nothing of its append is stored.
+func TestAnOrderTakenByAnotherMessageConflicts(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "ordered")
+	require.NoError(t, store.AppendMessages(writeContext(t, store, epoch, "AppendMessages"), namespace, "ordered",
+		[]storagev1.SessionMessage{{ID: "first", Order: 4, Role: "user", Content: "first"}}))
+	err := store.AppendMessages(writeContext(t, store, epoch, "AppendMessages"), namespace, "ordered",
+		[]storagev1.SessionMessage{{ID: "new", Role: "user", Content: "new"}, {ID: "second", Order: 4, Role: "user", Content: "second"}})
+	require.ErrorIs(t, err, storagev1.ErrConflict)
+	session, err := store.GetSession(t.Context(), namespace, "ordered")
+	require.NoError(t, err)
+	require.Equal(t, 1, session.MessageCount)
+	require.Len(t, session.Messages, 1)
+}
+
+// Search has no LIKE escape character, as in the SQLite engine: a backslash
+// in a term matches a backslash.
+func TestSearchTreatsABackslashLiterally(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "paths")
+	require.NoError(t, store.AppendMessages(writeContext(t, store, epoch, "AppendMessages"), namespace, "paths",
+		[]storagev1.SessionMessage{{ID: "m1", Role: "user", Content: `saved to C:\temp`}}))
+	hits, err := store.SearchTranscript(t.Context(), storagev1.TranscriptSearchFilter{Namespace: namespace, Query: `c:\temp`})
+	require.NoError(t, err)
+	require.Len(t, hits, 1)
+}
+
+// The Session identity anchor is written only by retention maintenance.
+func TestAppendRefusesTheIdentityAnchor(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "anchored")
+	for _, msg := range []storagev1.SessionMessage{
+		{ID: "orka:soul-context", Role: "system", Content: "anchor"},
+		{ID: "m1", Role: "system", Content: "anchor", SourceType: storagev1.SessionSoulAnchorSource},
+	} {
+		err := store.AppendMessages(writeContext(t, store, epoch, "AppendMessages"), namespace, "anchored",
+			[]storagev1.SessionMessage{msg})
+		require.ErrorIs(t, err, storagev1.ErrValidation)
+	}
+}

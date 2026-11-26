@@ -244,6 +244,13 @@ the row under serializable isolation. A claim of "the next" item reads in
 the contract's order and does not use `SKIP LOCKED`, which would skip an item
 whose holder is about to roll back.
 
+A Session's Task lock and chat turn reservation live on its `sessions` row.
+Every write that judges or changes them, or appends to the transcript, first
+locks that row with `FOR NO KEY UPDATE`. Serializable isolation alone already
+refuses a write that read the row before another write changed it, because
+each such write also updates the row; the lock makes those writes wait at the
+start instead of failing after their inserts.
+
 **Provider-assigned sequences** (message IDs, transcript order, execution
 event sequences, usage accounting order) come from a counter row per stream,
 incremented in the inserting transaction. The row lock serializes
@@ -253,7 +260,9 @@ and a reader could consume it before the lower one appears. Message IDs use
 one counter row for the dataset, so they stay unique across namespaces as
 they are in the SQLite engine. A send takes its ID last, so the row is held
 only until the commit; concurrent sends queue on it and the runner retries
-the serialization failures that follow.
+the serialization failures that follow. Transcript order needs no counter: a
+message takes the next even order after the transcript's last, as in the
+SQLite engine, while its write holds the Session row.
 
 **Bounded reads.** Message batches stop at `MaxMessageBatch` messages or
 before `MaxMessageBatchBytes`, using a running sum ordered by message ID.
@@ -406,8 +415,8 @@ the size of the SQLite code each layer ports.
 | 1b | Writes and receipts | envelope checks, operation receipts (`ResolveOperation`, `PruneOperationReceipts`), write watermark, fencing race tests | write-watermark, installations, the write-catalog cases of `AdvanceWriteWatermark` | 1,000 |
 | 1c | Adapter process | command, pools and Entra ID sign-in | none; unit tests and a local smoke run | 650 |
 | 2 | Tasks and artifacts | results, plans, prompt result receipts, messages and budget, Task data fences, Task Job authority, artifacts | results, plans, messages, message-budget, task-data-fences, task-job-authority, result-write-order, artifact-fence, all of `RunArtifacts` | 2,600 |
-| 3 | Sessions | sessions, transcripts, type and creation readers, locks, chat turns, lease clocks, token counts | sessions, session-locks, chat-turns, lease-clocks | 3,000 |
-| 4 | Session turns | turn committer, fenced writes, soul, lineage, turn records, cleanup persistence, turn cleanup receipts | session-soul, session-lineage, session-turn-records, session-cleanup-persistence | 2,800 |
+| 3 | Sessions | sessions, transcripts, type and creation readers, locks, chat turns and the turn committer, fenced owner writes, lease clocks, token counts | sessions, session-locks, chat-turns, lease-clocks | 3,000 |
+| 4 | Session turns | soul, lineage, turn records, cleanup persistence, turn cleanup receipts | session-soul, session-lineage, session-turn-records, session-cleanup-persistence | 2,800 |
 | 5 | Outbox and events | outbox persistence and backlog, execution events, grouped events, usage | outbox-persistence, execution-events, grouped-execution-events, usage | 2,800 |
 | 6 | Gateway | gateway events, deliveries, messages, Task and Session cleanup | gateway-events, gateway-deliveries, gateway-cleanup | 3,000 |
 | 7 | Security | security records and scan ingestion | security, scan-ingestion | 2,400 |
