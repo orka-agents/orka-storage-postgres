@@ -73,13 +73,13 @@ picks them up.
 ## 2. Module layout and the Orka pin
 
 ```text
-cmd/orka-storage-postgres/   adapter process: configuration, pool, migrations, adapterkit.Serve
-internal/pgstore/            the provider: one Store type implementing StateProvider and ArtifactProvider
+cmd/orka-storage-postgres/   adapter process: configuration, pools, migrations, adapterkit.Serve
+internal/pgstore/            the provider: one Store type implementing StateProvider and ArtifactProvider,
+                             its migration runner, and its conformance and race tests
 internal/pgstore/schema/     embedded, numbered SQL migrations
-internal/migrate/            the migration runner (section 4)
-internal/pgconn/             pool configuration, Entra token source, runtime parameters
+internal/pgconn/             pool configuration, Entra token source, pool lifetimes
 internal/pgtest/             test helper: an isolated schema per test on a shared database
-conformance/                 storagetest and wiretest runs, harnesses, the per-layer case list
+internal/tools/stubgen/      generates stubs for the contract methods not ported yet
 docs/                        this note and operator documentation
 ```
 
@@ -212,9 +212,15 @@ synchronous-replication wait as a write, as Orka's notes require.
 
 **Commit and send evidence.** `COMMIT` runs under
 `adapterkit.SettleContext`, so a cancelled call does not abandon a commit
-already sent. A failure the driver reports as `SafeToRetry` (the request
-never left) is `ErrUnavailable`; a connection failure after `COMMIT` was sent
-is `ErrOutcomeUnknown`; authentication failures are `ErrUnauthenticated`.
+already sent. Only a refusal the server reports with severity ERROR proves
+that `COMMIT` rolled back, because PostgreSQL reports ERROR only before it
+writes the commit record; a serialization failure there is retried. A FATAL
+or PANIC can follow a commit record already made durable, for example when
+the backend is terminated while it waits for a synchronous standby, so it is
+`ErrOutcomeUnknown`, and so is a connection failure after `COMMIT` was sent.
+A failure the driver reports as `SafeToRetry` (the request never left) is
+`ErrUnavailable`. A rejected database login is the adapter's own credential,
+not the caller's, so it is `ErrUnavailable`, never `ErrUnauthenticated`.
 
 **Operation receipts.** `operation_receipts` keeps the operation ID, method,
 request digest, state (`committed` or `aborted`), fence, issued time,
@@ -262,8 +268,10 @@ SQLite still uses are ported as offsets until Orka changes them.
   with zone-redundant or same-zone high availability, and the adapter refuses
   to start with it unless `fsync`, `full_page_writes` and
   `synchronous_commit` are on. The adapter sets `synchronous_commit=on` on
-  every connection. It never declares `async-replicated`, whose post-switch
-  write gate it does not implement.
+  every connection. A development server that does not sync its commits is
+  declared `local-buffered`, and Describe never reports a class stronger than
+  `fsync` and `synchronous_commit` support. The adapter never declares
+  `async-replicated`, whose post-switch write gate it does not implement.
 - **Usage** is `pg_total_relation_size` summed over the schema's tables.
 
 ## 7. Artifacts: PostgreSQL, not Blob Storage
@@ -332,7 +340,7 @@ pools, so it can run more than one replica.
   `wiretest.Artifacts` with `RecomputesRequestDigests`, so every family with
   RPCs crosses a real TLS gRPC loopback.
 - **Per-layer case list.** Until the last layer, the factory skips every case
-  whose name matches no entry of `conformance/implemented.go`, using
+  whose name matches no entry of `internal/pgstore/ported_test.go`, using
   `t.Name()`. Entries name families and, for cross-cutting families
   (`write-envelopes`, `missing-envelopes`, `maintenance`, `durability`,
   `timestamps`, `concurrency`), the methods or cases a layer has ported. Each
@@ -380,7 +388,9 @@ the size of the SQLite code each layer ports.
 | # | Layer | Contract scope | Suite families | Est. lines |
 | --- | --- | --- | --- | --- |
 | 0 | Design | this note | none | 450 |
-| 1 | Foundation | module, process, pools and Entra, time codec, migration runner, dataset and `Describe`/`HealthCheck`, transaction runner, envelope checks, receipts (`ResolveOperation`, `PruneOperationReceipts`), `AdvanceControllerEpoch`, epoch mirror, binding, write watermark, stubs, CI | describe, controller-epoch-mirror, write-watermark, installations, dataset-binding and operation-receipts, each without the cases that need a later family | 3,000 |
+| 1a | Dataset and ownership | migration runner, time codec, dataset and `Describe`/`HealthCheck`, transaction runner, `AdvanceControllerEpoch`, epoch mirror, binding, stubs, CI | describe, controller-epoch-mirror, dataset-binding and controller-ownership, each without the cases that need a later family | 2,700 |
+| 1b | Writes and receipts | envelope checks, operation receipts (`ResolveOperation`, `PruneOperationReceipts`), write watermark, fencing race tests | write-watermark, installations, the write-catalog cases of `AdvanceWriteWatermark` | 1,000 |
+| 1c | Adapter process | command, pools and Entra ID sign-in | none; unit tests and a local smoke run | 650 |
 | 2 | Tasks and artifacts | results, plans, prompt result receipts, messages and budget, Task data fences, Task Job authority, artifacts | results, plans, messages, message-budget, task-data-fences, task-job-authority, result-write-order, artifact-fence, all of `RunArtifacts` | 2,600 |
 | 3 | Sessions | sessions, transcripts, type and creation readers, locks, chat turns, lease clocks, token counts | sessions, session-locks, chat-turns, lease-clocks | 3,000 |
 | 4 | Session turns | turn committer, fenced writes, soul, lineage, turn records, cleanup persistence, turn cleanup receipts | session-soul, session-lineage, session-turn-records, session-cleanup-persistence | 2,800 |
@@ -392,7 +402,9 @@ the size of the SQLite code each layer ports.
 | 10 | Sealed records and completion | sealed snapshots and lifecycle, native sessions, connector custody and consents; remove stubs and the case list; full suite including concurrency, lost-responses, grouped-writes, protocols, maintenance and durability; container image and deployment example | everything | 3,000 |
 | 11 | Export and import | `export.v1`: 74 families, import sessions, migration markers | export-import | 3,000 |
 
-That is about 32,000 lines in twelve pull requests. If a layer measures over
-the bound, it splits at an interface boundary before it opens. At about one
-layer a day, the adapter passes the whole suite in two to three weeks of
-work; review time decides the calendar.
+That is about 33,000 lines in fourteen pull requests. Layer 1 measured over
+the bound once written, so it opened as three (1a to 1c); any later layer
+that does splits the same way, at an interface boundary, before it opens.
+Line counts exclude the generated stubs, which shrink with every layer. At
+about one layer a day, the adapter passes the whole suite in two to three
+weeks of work; review time decides the calendar.
