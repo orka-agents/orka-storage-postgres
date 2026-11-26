@@ -103,8 +103,16 @@ func SchemaVersion() int {
 // advances take, so writes in progress finish and new writes are refused
 // with ErrNotReady until it is ready again. A crash leaves the dataset
 // migrating until Migrate runs again. Migrate leaves conn's search_path set
-// to schema and its synchronous_commit on.
+// to schema and its synchronous_commit on. It refuses a database whose
+// encoding is not UTF8 with ErrIncompatible.
 func Migrate(ctx context.Context, conn *pgx.Conn, schema string) error {
+	var encoding string
+	if err := conn.QueryRow(ctx, `SELECT current_setting('server_encoding')`).Scan(&encoding); err != nil {
+		return fmt.Errorf("read the database encoding: %w", err)
+	}
+	if err := requireEncoding(encoding); err != nil {
+		return err
+	}
 	return migrateWith(ctx, conn, schema, migrations)
 }
 
