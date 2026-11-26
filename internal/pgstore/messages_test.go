@@ -30,7 +30,7 @@ func sendInBackground(t *testing.T, store *pgstore.Store, epoch storagev1.Contro
 // distinct IDs.
 func TestConcurrentSendsAllCommit(t *testing.T) {
 	store := newDataset(t)
-	epoch := advance(t, store, "holder-a")
+	epoch := advance(t, store)
 	const senders = 16
 	messages := make([]*storagev1.Message, senders)
 	results := make([]<-chan error, senders)
@@ -52,7 +52,7 @@ func TestConcurrentSendsAllCommit(t *testing.T) {
 // commit first.
 func TestMessageIDsFollowCommitOrder(t *testing.T) {
 	store := newDataset(t)
-	epoch := advance(t, store, "holder-a")
+	epoch := advance(t, store)
 	probe := inboxMessage("probe")
 	require.NoError(t, store.SendMessage(writeContext(t, store, epoch, "SendMessage"), probe))
 

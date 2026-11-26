@@ -71,7 +71,7 @@ func TestEveryEarlierVersionUpgrades(t *testing.T) {
 			require.Equal(t, storagev1.DatasetReady, upgraded.State)
 			require.Equal(t, info.DatasetID, upgraded.DatasetID)
 			require.Equal(t, fmt.Sprintf("postgres/%d", pgstore.SchemaVersion()), upgraded.SchemaVersion)
-			epoch := advance(t, store, "holder-a")
+			epoch := advance(t, store)
 			require.NoError(t, store.SaveResult(writeContext(t, store, epoch, "SaveResult"), namespace, taskName, []byte("result")))
 		})
 	}

@@ -76,7 +76,7 @@ func fencedPlanSave(
 // checked its fence before the cleanup.
 func TestCleanupWaitsForFencedWritesInProgress(t *testing.T) {
 	store := newDataset(t)
-	epoch := advance(t, store, "holder-a")
+	epoch := advance(t, store)
 	taskData := registeredTask(t, store, epoch)
 
 	// The write holds the namespace guard, then waits on the plan table.
@@ -104,7 +104,7 @@ func TestCleanupWaitsForFencedWritesInProgress(t *testing.T) {
 // writes.
 func TestWriteBehindACleanupIsRefused(t *testing.T) {
 	store := newDataset(t)
-	epoch := advance(t, store, "holder-a")
+	epoch := advance(t, store)
 	taskData := registeredTask(t, store, epoch)
 
 	// The cleanup advances the generation, then waits on the result table.
@@ -131,7 +131,7 @@ func TestWriteBehindACleanupIsRefused(t *testing.T) {
 // guard is refused once the revocation commits.
 func TestWriteBehindAJobRevocationIsRefused(t *testing.T) {
 	store := newDataset(t)
-	epoch := advance(t, store, "holder-a")
+	epoch := advance(t, store)
 	taskData := registeredTask(t, store, epoch)
 	job := storagev1.TaskJobIdentity{Namespace: namespace, TaskUID: "task-uid", JobUID: "job-uid"}
 	taskData.Jobs = []storagev1.TaskJobIdentity{job}
