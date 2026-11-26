@@ -2,6 +2,7 @@ package pgstore_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -296,4 +297,19 @@ func TestFencedWritesNeedALockOwner(t *testing.T) {
 	session, err := store.GetSession(t.Context(), namespace, "locked")
 	require.NoError(t, err)
 	require.Equal(t, "task-a", session.ActiveTask, "a release that names no owner keeps the lock")
+}
+
+// A snippet is cut around the match even when lowercasing changes the byte
+// width of the text before it.
+func TestSnippetsFindTheMatchAfterWideningLetters(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "wide")
+	content := strings.Repeat("Ⱥ", 300) + " needle " + strings.Repeat("x", 600)
+	require.NoError(t, store.AppendMessages(writeContext(t, store, epoch, "AppendMessages"), namespace, "wide",
+		[]storagev1.SessionMessage{{ID: "m1", Role: "user", Content: content}}))
+	hits, err := store.SearchTranscript(t.Context(), storagev1.TranscriptSearchFilter{Namespace: namespace, Query: "needle"})
+	require.NoError(t, err)
+	require.Len(t, hits, 1)
+	require.Contains(t, hits[0].Snippet, "needle")
 }

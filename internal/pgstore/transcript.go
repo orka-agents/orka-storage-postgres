@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	storagev1 "github.com/orka-agents/orka/pkg/storage/v1"
@@ -531,7 +532,9 @@ func boundedLimit(limit, def, maximum int) int {
 }
 
 // buildSnippet returns content with its whitespace collapsed, cut to maxLen
-// runes around the first occurrence of term, as the SQLite engine cuts it.
+// runes around the first occurrence of term, as the SQLite engine cuts it,
+// except that it finds the occurrence by rune rather than by byte, which
+// differ when lowercasing changes a letter's byte width.
 func buildSnippet(content, term string, maxLen int) string {
 	content = strings.Join(strings.Fields(content), " ")
 	if maxLen <= 0 || len([]rune(content)) <= maxLen {
@@ -557,7 +560,9 @@ func buildSnippet(content, term string, maxLen int) string {
 	if idx < 0 {
 		return string(runes[:maxLen]) + "…"
 	}
-	center := len([]rune(content[:min(idx, len(content))]))
+	// strings.ToLower maps each rune to one rune, perhaps of another byte width,
+	// so the match starts at the same rune in content as in lowerContent.
+	center := utf8.RuneCountInString(lowerContent[:idx])
 	start := max(center-maxLen/3, 0)
 	end := start + maxLen
 	if end > len(runes) {
