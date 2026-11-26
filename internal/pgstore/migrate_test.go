@@ -1,0 +1,165 @@
+package pgstore_test
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"io/fs"
+	"os"
+	"sync"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+	storagev1 "github.com/orka-agents/orka/pkg/storage/v1"
+	"github.com/stretchr/testify/require"
+
+	"github.com/orka-agents/orka-storage-postgres/internal/pgstore"
+	"github.com/orka-agents/orka-storage-postgres/internal/pgtest"
+)
+
+// releasedSchemaFiles are the digests of the schema files main has
+// released. A released file never changes, because datasets record the
+// digest of every file applied to them; a change is a new file.
+var releasedSchemaFiles = map[string]string{
+	"0001_foundation.sql": "f6bc85cac05436788ee70bc44ceb003e574145b94281284461532b2854ddf0b4",
+}
+
+func TestReleasedSchemaFilesNeverChange(t *testing.T) {
+	files, err := fs.Glob(os.DirFS("schema"), "*.sql")
+	require.NoError(t, err)
+	require.Len(t, files, pgstore.SchemaVersion())
+	for name, want := range releasedSchemaFiles {
+		body, err := os.ReadFile("schema/" + name)
+		require.NoError(t, err, "released schema file %s was removed", name)
+		sum := sha256.Sum256(body)
+		require.Equal(t, want, hex.EncodeToString(sum[:]), "released schema file %s changed", name)
+	}
+}
+
+func TestMigrateIsIdempotent(t *testing.T) {
+	dsn := pgtest.DSN(t)
+	schema := pgtest.NewSchema(t, dsn)
+	require.NoError(t, pgstore.Migrate(t.Context(), pgtest.Conn(t, dsn), schema))
+	store := openStore(t, datasetLocation{dsn: dsn, schema: schema})
+	before, err := store.Describe(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, pgstore.Migrate(t.Context(), pgtest.Conn(t, dsn), schema))
+	after, err := store.Describe(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, before.DatasetID, after.DatasetID)
+	require.Equal(t, storagev1.DatasetReady, after.State)
+	require.Equal(t, storagev1.DatasetOriginNew, after.DatasetOrigin)
+}
+
+// Concurrent migrators serialize on the migration lock: one creates the
+// dataset and the others find it.
+func TestConcurrentMigratorsCreateOneDataset(t *testing.T) {
+	dsn := pgtest.DSN(t)
+	schema := pgtest.NewSchema(t, dsn)
+	const migrators = 4
+	conns := make([]*pgx.Conn, migrators)
+	for i := range conns {
+		conns[i] = pgtest.Conn(t, dsn)
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, migrators)
+	for i, conn := range conns {
+		wg.Go(func() { errs[i] = pgstore.Migrate(t.Context(), conn, schema) })
+	}
+	wg.Wait()
+	for _, err := range errs {
+		require.NoError(t, err)
+	}
+	var datasets int
+	require.NoError(t, pgtest.Conn(t, dsn).QueryRow(t.Context(),
+		`SELECT count(*) FROM `+pgx.Identifier{schema, "dataset"}.Sanitize()).Scan(&datasets))
+	require.Equal(t, 1, datasets)
+}
+
+// A migration that stopped while the dataset was migrating leaves it
+// refusing writes until a migrator runs again.
+func TestMigrateFinishesAnInterruptedMigration(t *testing.T) {
+	store := newDataset(t)
+	require.NoError(t, pgstore.SetDatasetStateForTest(t.Context(), store, storagev1.DatasetMigrating))
+	require.ErrorIs(t, store.HealthCheck(t.Context()), storagev1.ErrNotReady)
+
+	location, _ := locations.Load(store)
+	require.NoError(t, pgstore.Migrate(t.Context(), pgtest.Conn(t, location.(datasetLocation).dsn),
+		location.(datasetLocation).schema))
+	require.NoError(t, store.HealthCheck(t.Context()))
+	info, err := store.Describe(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, storagev1.DatasetReady, info.State)
+}
+
+func TestMigrateRefusesADatasetItCannotServe(t *testing.T) {
+	for name, change := range map[string]string{
+		"a newer schema version":      `INSERT INTO schema_migrations (version, name, digest) VALUES (2, 'future', 'f')`,
+		"a changed applied migration": `UPDATE schema_migrations SET digest = 'changed' WHERE version = 1`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := newDataset(t)
+			location, _ := locations.Load(store)
+			dsn, schema := location.(datasetLocation).dsn, location.(datasetLocation).schema
+			conn := pgtest.Conn(t, dsn)
+			_, err := conn.Exec(t.Context(), `SET search_path TO `+pgx.Identifier{schema}.Sanitize())
+			require.NoError(t, err)
+			_, err = conn.Exec(t.Context(), change)
+			require.NoError(t, err)
+			require.ErrorIs(t, pgstore.Migrate(t.Context(), pgtest.Conn(t, dsn), schema), storagev1.ErrIncompatible)
+		})
+	}
+}
+
+// A dataset at another schema version, or with an applied migration that
+// differs from the one this adapter embeds, is reported incompatible, and
+// every call but Describe refuses it.
+func TestAnotherSchemaIsIncompatible(t *testing.T) {
+	for name, c := range map[string]struct {
+		change        string
+		schemaVersion string
+	}{
+		"a newer schema version": {
+			`INSERT INTO schema_migrations (version, name, digest) VALUES (1000, 'future', 'f')`, "postgres/1000",
+		},
+		"a changed applied migration": {
+			`UPDATE schema_migrations SET digest = 'changed' WHERE version = 1`, "postgres/1",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := newDataset(t)
+			location, _ := locations.Load(store)
+			conn := pgtest.Conn(t, location.(datasetLocation).dsn)
+			_, err := conn.Exec(t.Context(), `SET search_path TO `+pgx.Identifier{location.(datasetLocation).schema}.Sanitize())
+			require.NoError(t, err)
+			_, err = conn.Exec(t.Context(), c.change)
+			require.NoError(t, err)
+
+			info, err := store.Describe(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, storagev1.DatasetIncompatible, info.State)
+			require.Equal(t, c.schemaVersion, info.SchemaVersion)
+			require.ErrorIs(t, store.HealthCheck(t.Context()), storagev1.ErrIncompatible)
+			_, err = store.GetDatasetBinding(t.Context(), info.DatasetID)
+			require.ErrorIs(t, err, storagev1.ErrIncompatible)
+			_, err = store.AdvanceControllerEpoch(t.Context(), advanceRequest(t, store, 1, "holder-a"))
+			require.ErrorIs(t, err, storagev1.ErrIncompatible)
+		})
+	}
+}
+
+// Every text column compares bytes, so ordering and equality do not depend
+// on the server's locale.
+func TestTextColumnsUseTheCCollation(t *testing.T) {
+	store := newDataset(t)
+	location, _ := locations.Load(store)
+	rows, err := pgtest.Conn(t, location.(datasetLocation).dsn).Query(t.Context(), `
+		SELECT c.relname || '.' || a.attname FROM pg_attribute a
+		JOIN pg_class c ON c.oid = a.attrelid
+		JOIN pg_collation coll ON coll.oid = a.attcollation
+		WHERE c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = $1) AND c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped
+			AND coll.collname <> 'C'`, location.(datasetLocation).schema)
+	require.NoError(t, err)
+	columns, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+	require.Empty(t, columns, "text columns without COLLATE \"C\"")
+}
