@@ -1,0 +1,100 @@
+// Package pgtest gives tests an isolated dataset schema on a shared
+// PostgreSQL test database.
+package pgtest
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/orka-agents/orka-storage-postgres/internal/pgstore"
+)
+
+const (
+	// DSNEnv names the connection string of the test database. Tests that
+	// need a database skip without it.
+	DSNEnv = "ORKA_STORAGE_POSTGRES_TEST_DSN"
+	// RequireEnv, when set to 1, makes those tests fail instead of skipping,
+	// so CI cannot pass without running them.
+	RequireEnv = "ORKA_STORAGE_POSTGRES_REQUIRE_DB"
+)
+
+// DSN returns the test database's connection string, or skips t when none
+// is configured.
+func DSN(t testing.TB) string {
+	t.Helper()
+	dsn := os.Getenv(DSNEnv)
+	if dsn == "" {
+		if os.Getenv(RequireEnv) == "1" {
+			t.Fatalf("%s is required when %s=1", DSNEnv, RequireEnv)
+		}
+		t.Skipf("%s is not set", DSNEnv)
+	}
+	return dsn
+}
+
+// NewSchema returns the name of a schema no other test uses, and drops it
+// with everything in it when the test ends. The name has upper case and a
+// hyphen, so it needs quoting, and every test checks that the provider
+// quotes it.
+func NewSchema(t testing.TB, dsn string) string {
+	t.Helper()
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		t.Fatal(err)
+	}
+	schema := "Test-" + hex.EncodeToString(b[:])
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		conn, err := pgx.Connect(ctx, dsn)
+		if err != nil {
+			t.Errorf("connect to drop schema %s: %v", schema, err)
+			return
+		}
+		defer func() { _ = conn.Close(ctx) }()
+		if _, err := conn.Exec(ctx, `DROP SCHEMA IF EXISTS `+pgx.Identifier{schema}.Sanitize()+` CASCADE`); err != nil {
+			t.Errorf("drop schema %s: %v", schema, err)
+		}
+	})
+	return schema
+}
+
+// Conn opens a single connection to the test database and closes it when
+// the test ends.
+func Conn(t testing.TB, dsn string) *pgx.Conn {
+	t.Helper()
+	conn, err := pgx.Connect(t.Context(), dsn)
+	if err != nil {
+		t.Fatalf("connect to the test database: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	return conn
+}
+
+// Pool opens a pool to schema on the test database, with the session
+// settings the adapter's pools use, and closes it when the test ends.
+func Pool(t testing.TB, dsn, schema string, maxConns int32) *pgxpool.Pool {
+	t.Helper()
+	config, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatalf("parse %s: %v", DSNEnv, err)
+	}
+	if err := pgstore.ConfigureSession(config.ConnConfig, schema); err != nil {
+		t.Fatalf("configure the test pool: %v", err)
+	}
+	config.ConnConfig.RuntimeParams["application_name"] = "orka-storage-postgres-test"
+	config.MaxConns = maxConns
+	pool, err := pgxpool.NewWithConfig(t.Context(), config)
+	if err != nil {
+		t.Fatalf("open the test pool: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
