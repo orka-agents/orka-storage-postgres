@@ -1,0 +1,394 @@
+package pgstore
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	storagev1 "github.com/orka-agents/orka/pkg/storage/v1"
+)
+
+const (
+	operationCommitted = string(storagev1.OperationCommitted)
+	operationAborted   = string(storagev1.OperationAborted)
+)
+
+// noResult is the result of a write that returns only an error.
+type noResult struct{}
+
+// writeOperation runs body as one call of the contract write method.
+//
+// A write without a valid envelope is refused with ErrValidation. Otherwise
+// writeOperation runs the contract's commit-time checks in the transaction
+// that commits the write, in the contract's order: the dataset, the
+// operation receipt, the operation's age and the clock, the dataset state and
+// the controller epoch fence. The first statement locks the dataset row for
+// share, so the checks and the commit are linearized with every change to the
+// dataset's fences. Body then runs in the same transaction, and its result is
+// recorded with the operation receipt before the transaction commits. A
+// replay of a committed operation returns the recorded result without
+// running body. A refusal, or an error from body, commits nothing and records
+// no receipt.
+//
+// explicitFence is the ControllerEpochFence a method takes as a parameter, or
+// nil. It must equal the envelope's fence.
+func writeOperation[R any](
+	ctx context.Context,
+	s *Store,
+	method string,
+	explicitFence *storagev1.ControllerEpochFence,
+	body func(context.Context, pgx.Tx, time.Time) (R, error),
+) (R, error) {
+	var zero R
+	envelope, ok := storagev1.WriteEnvelopeFrom(ctx)
+	if !ok {
+		return zero, storagev1.ValidationErrorf("%s requires a write envelope", method)
+	}
+	info, known := storagev1.LookupMethod(method)
+	if !known || info.Kind != storagev1.MethodWrite {
+		return zero, fmt.Errorf("pgstore: %q is not a contract write method", method)
+	}
+	if err := envelope.Validate(); err != nil {
+		return zero, err
+	}
+	if explicitFence != nil {
+		if err := requireEnvelopeFence(*explicitFence, envelope.Fence); err != nil {
+			return zero, err
+		}
+	}
+	pool := s.main
+	if info.Class == storagev1.CallControl {
+		pool = s.control
+	}
+	var result R
+	err := s.inTx(ctx, pool, readWrite, func(ctx context.Context, tx pgx.Tx) error {
+		record, stored, replay, err := checkWrite(ctx, tx, method, envelope)
+		if err != nil {
+			return err
+		}
+		if replay {
+			result, err = decodeReceiptResult[R](method, stored)
+			return err
+		}
+		result, err = body(ctx, tx, record.now)
+		if err != nil {
+			return err
+		}
+		encoded, err := encodeReceiptResult(method, result)
+		if err != nil {
+			return err
+		}
+		return insertOperationReceipt(ctx, tx, operationReceipt{
+			operationID: envelope.OperationID,
+			method:      method,
+			digest:      envelope.RequestDigest,
+			state:       operationCommitted,
+			fence:       envelope.Fence,
+			issuedAt:    envelope.IssuedAt,
+			recordedAt:  record.now,
+			result:      encoded,
+		})
+	})
+	if err != nil {
+		return zero, err
+	}
+	return result, nil
+}
+
+// requireEnvelopeFence checks that a method's explicit fence equals the
+// envelope's fence.
+func requireEnvelopeFence(explicit, envelope storagev1.ControllerEpochFence) error {
+	normalized, err := storagev1.NormalizeEpochFence(explicit)
+	if err != nil {
+		return err
+	}
+	if normalized != envelope {
+		return storagev1.ValidationErrorf("controller epoch fence %s/%d/%s does not match the write envelope fence %s/%d/%s",
+			normalized.Name, normalized.Epoch, normalized.HolderID, envelope.Name, envelope.Epoch, envelope.HolderID)
+	}
+	return nil
+}
+
+// checkWrite runs the commit-time checks before a write's own
+// preconditions. It returns the stored result and true for a replay of a
+// committed operation.
+func checkWrite(
+	ctx context.Context, tx pgx.Tx, method string, envelope storagev1.WriteEnvelope,
+) (datasetRecord, []byte, bool, error) {
+	record, err := lockDatasetForShare(ctx, tx)
+	if err != nil {
+		return datasetRecord{}, nil, false, err
+	}
+	if err := record.requireCompatible(); err != nil {
+		return datasetRecord{}, nil, false, err
+	}
+	if err := record.requireDataset(envelope.DatasetID); err != nil {
+		return datasetRecord{}, nil, false, err
+	}
+	receipt, found, err := readOperationReceipt(ctx, tx, envelope.OperationID)
+	if err != nil {
+		return datasetRecord{}, nil, false, err
+	}
+	if found {
+		if err := receipt.matches(method, envelope.RequestDigest); err != nil {
+			return datasetRecord{}, nil, false, err
+		}
+		if receipt.state == operationAborted {
+			return datasetRecord{}, nil, false, fmt.Errorf("%w: operation %q", storagev1.ErrOperationAborted, envelope.OperationID)
+		}
+		if receipt.cleared {
+			return datasetRecord{}, nil, false, fmt.Errorf(
+				"%w: operation %q committed, but its result was cleared with the connector custody it carried",
+				storagev1.ErrConflict, envelope.OperationID)
+		}
+		return record, receipt.result, true, nil
+	}
+	now := record.now
+	if now.Sub(envelope.IssuedAt) > storagev1.MaxOperationAge {
+		return datasetRecord{}, nil, false, fmt.Errorf("%w: operation %q was issued at %s, more than %s ago",
+			storagev1.ErrOperationExpired, envelope.OperationID, envelope.IssuedAt.UTC().Format(time.RFC3339Nano),
+			storagev1.MaxOperationAge)
+	}
+	if envelope.IssuedAt.Sub(now) > storagev1.MaxClockSkew {
+		return datasetRecord{}, nil, false, fmt.Errorf("%w: operation %q was issued at %s, more than %s ahead of the database clock",
+			storagev1.ErrClockSkew, envelope.OperationID, envelope.IssuedAt.UTC().Format(time.RFC3339Nano),
+			storagev1.MaxClockSkew)
+	}
+	if err := record.requireReady(); err != nil {
+		return datasetRecord{}, nil, false, err
+	}
+	if err := record.binding.refuseDetached(); err != nil {
+		return datasetRecord{}, nil, false, err
+	}
+	if err := requireControllerEpoch(ctx, tx, envelope.Fence); err != nil {
+		return datasetRecord{}, nil, false, err
+	}
+	return record, nil, false, nil
+}
+
+// requireControllerEpoch checks that fence is the epoch the dataset holds.
+// The caller holds the dataset row, which every epoch change updates.
+func requireControllerEpoch(ctx context.Context, tx pgx.Tx, fence storagev1.ControllerEpochFence) error {
+	fence, err := storagev1.NormalizeEpochFence(fence)
+	if err != nil {
+		return err
+	}
+	stored, err := readEpoch(ctx, tx, fence.Name)
+	if errors.Is(err, errNoEpoch) {
+		return storagev1.FencedErrorf("controller epoch %q does not exist", fence.Name)
+	}
+	if err != nil {
+		return err
+	}
+	if stored.epoch.Epoch != fence.Epoch || stored.epoch.HolderID != fence.HolderID {
+		return storagev1.FencedErrorf("controller epoch fence %s/%d/%s does not match current %d/%s",
+			fence.Name, fence.Epoch, fence.HolderID, stored.epoch.Epoch, stored.epoch.HolderID)
+	}
+	return nil
+}
+
+type operationReceipt struct {
+	operationID string
+	method      string
+	digest      string
+	state       string
+	fence       storagev1.ControllerEpochFence
+	issuedAt    time.Time
+	recordedAt  time.Time
+	result      []byte
+	// custodyScope is the Connection UID whose custody the result carries,
+	// or empty.
+	custodyScope string
+	// cleared reports that the result was removed with that custody.
+	cleared bool
+}
+
+func (r operationReceipt) matches(method, digest string) error {
+	if r.method != method || r.digest != digest {
+		return fmt.Errorf("%w: operation %q was recorded for a different %s request",
+			storagev1.ErrDuplicateMismatch, r.operationID, r.method)
+	}
+	return nil
+}
+
+func (r operationReceipt) outcome() storagev1.OperationOutcome {
+	return storagev1.OperationOutcome{
+		OperationID:   r.operationID,
+		Method:        r.method,
+		RequestDigest: r.digest,
+		State:         storagev1.OperationState(r.state),
+		Fence:         r.fence,
+		IssuedAt:      r.issuedAt,
+		RecordedAt:    r.recordedAt,
+	}
+}
+
+func readOperationReceipt(ctx context.Context, tx pgx.Tx, operationID string) (operationReceipt, bool, error) {
+	receipt := operationReceipt{operationID: operationID}
+	var issuedAt, recordedAt string
+	err := tx.QueryRow(ctx, `SELECT method, request_digest, state, fence_name, fence_epoch, fence_holder, issued_at,
+		recorded_at, result, custody_scope, result_cleared FROM operation_receipts WHERE operation_id = $1`,
+		operationID,
+	).Scan(&receipt.method, &receipt.digest, &receipt.state, &receipt.fence.Name, &receipt.fence.Epoch,
+		&receipt.fence.HolderID, &issuedAt, &recordedAt, &receipt.result, &receipt.custodyScope, &receipt.cleared)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return operationReceipt{}, false, nil
+	}
+	if err != nil {
+		return operationReceipt{}, false, fmt.Errorf("read operation receipt: %w", err)
+	}
+	if receipt.issuedAt, err = decodeTime(issuedAt); err != nil {
+		return operationReceipt{}, false, err
+	}
+	if receipt.recordedAt, err = decodeTime(recordedAt); err != nil {
+		return operationReceipt{}, false, err
+	}
+	return receipt, true, nil
+}
+
+func insertOperationReceipt(ctx context.Context, tx pgx.Tx, receipt operationReceipt) error {
+	issuedAt, err := encodeTime(receipt.issuedAt)
+	if err != nil {
+		return err
+	}
+	recordedAt, err := encodeTime(receipt.recordedAt)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO operation_receipts (operation_id, method, request_digest, state, fence_name,
+		fence_epoch, fence_holder, issued_at, recorded_at, result, custody_scope)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+		receipt.operationID, receipt.method, receipt.digest, receipt.state, receipt.fence.Name, receipt.fence.Epoch,
+		receipt.fence.HolderID, issuedAt, recordedAt, receipt.result, receipt.custodyScope)
+	if err != nil {
+		return fmt.Errorf("record operation receipt: %w", err)
+	}
+	return nil
+}
+
+// encodeReceiptResult encodes a write's result for its receipt with the
+// receipt codec, so a replay returns a value equal to the original.
+func encodeReceiptResult[R any](method string, result R) ([]byte, error) {
+	if _, ok := any(result).(noResult); ok {
+		return nil, nil
+	}
+	encoded, err := marshalReceiptValue(result)
+	if err != nil {
+		return nil, fmt.Errorf("encode %s result for its operation receipt: %w", method, err)
+	}
+	if len(encoded) > maxReceiptResultBytes {
+		return nil, fmt.Errorf("%w: %s result is %d bytes, more than an operation receipt keeps",
+			storagev1.ErrTooLarge, method, len(encoded))
+	}
+	return encoded, nil
+}
+
+func decodeReceiptResult[R any](method string, data []byte) (R, error) {
+	var value R
+	if _, ok := any(value).(noResult); ok {
+		return value, nil
+	}
+	if err := unmarshalReceiptValue(data, &value); err != nil {
+		return value, fmt.Errorf("decode %s result from its operation receipt: %w", method, err)
+	}
+	return value, nil
+}
+
+// ResolveOperation implements storagev1.OperationReceiptStore. It locks the
+// dataset row for share, as a write does, so its answer commits through the
+// same synchronous-replication wait as a write.
+func (s *Store) ResolveOperation(ctx context.Context, request storagev1.ResolveOperationRequest) (storagev1.OperationOutcome, error) {
+	if err := request.Validate(); err != nil {
+		return storagev1.OperationOutcome{}, err
+	}
+	var outcome storagev1.OperationOutcome
+	err := s.inTx(ctx, s.control, readWrite, func(ctx context.Context, tx pgx.Tx) error {
+		record, err := lockDatasetForShare(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if err := record.requireCompatible(); err != nil {
+			return err
+		}
+		if err := record.requireDataset(request.DatasetID); err != nil {
+			return err
+		}
+		receipt, found, err := readOperationReceipt(ctx, tx, request.OperationID)
+		if err != nil {
+			return err
+		}
+		if found {
+			if err := receipt.matches(request.Method, request.RequestDigest); err != nil {
+				return err
+			}
+			outcome = receipt.outcome()
+			return nil
+		}
+		if err := record.requireReady(); err != nil {
+			return err
+		}
+		now := record.now
+		if request.IssuedAt.Sub(now) > storagev1.MaxClockSkew {
+			return fmt.Errorf("%w: operation %q was issued more than %s ahead of the database clock",
+				storagev1.ErrClockSkew, request.OperationID, storagev1.MaxClockSkew)
+		}
+		// A receipt the operation left is kept at least MinReceiptRetention
+		// after it was recorded, and was recorded no earlier than IssuedAt
+		// minus MaxClockSkew. Past that bound a missing receipt proves nothing.
+		if now.Sub(request.IssuedAt) > storagev1.MinReceiptRetention-storagev1.MaxClockSkew {
+			return fmt.Errorf("%w: operation %q is too old to establish whether it committed",
+				storagev1.ErrOperationExpired, request.OperationID)
+		}
+		aborted := operationReceipt{
+			operationID: request.OperationID,
+			method:      request.Method,
+			digest:      request.RequestDigest,
+			state:       operationAborted,
+			issuedAt:    request.IssuedAt.UTC(),
+			recordedAt:  now,
+		}
+		if err := insertOperationReceipt(ctx, tx, aborted); err != nil {
+			return err
+		}
+		outcome = aborted.outcome()
+		return nil
+	})
+	if err != nil {
+		return storagev1.OperationOutcome{}, err
+	}
+	return outcome, nil
+}
+
+// PruneOperationReceipts implements storagev1.OperationReceiptStore. It
+// removes the oldest receipts recorded before the retention cutoff on the
+// database clock.
+func (s *Store) PruneOperationReceipts(ctx context.Context, limit int) (int, error) {
+	if limit < 1 {
+		return 0, storagev1.ValidationErrorf("operation receipt prune limit must be at least 1")
+	}
+	var removed int
+	err := s.inTx(ctx, s.main, readWrite, func(ctx context.Context, tx pgx.Tx) error {
+		var now time.Time
+		if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+			return fmt.Errorf("read the database clock: %w", err)
+		}
+		cutoff, err := encodeTime(now.Add(-receiptRetention))
+		if err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM operation_receipts WHERE operation_id IN (
+			SELECT operation_id FROM operation_receipts WHERE recorded_at < $1 ORDER BY recorded_at LIMIT $2)`,
+			cutoff, limit)
+		if err != nil {
+			return fmt.Errorf("prune operation receipts: %w", err)
+		}
+		removed = int(tag.RowsAffected())
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return removed, nil
+}
