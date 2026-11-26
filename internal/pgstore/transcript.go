@@ -56,7 +56,7 @@ func appendSessionMessages(
 	if err != nil {
 		return err
 	}
-	if owner != nil && (owner.OwnerName != "" || owner.OwnerUID != "") {
+	if owner != nil {
 		if err := verifySessionOwner(guard, *owner); err != nil {
 			return err
 		}

@@ -387,8 +387,10 @@ func (s *Store) UpdateTokenCounts(ctx context.Context, namespace, name string, i
 }
 
 // verifySessionOwner requires owner to hold the Session's lock at owner.Now.
+// An unlocked Session has no owner, so a write that names none is refused
+// too.
 func verifySessionOwner(guard sessionGuard, owner storagev1.SessionOwnerWrite) error {
-	if guard.activeTask != owner.OwnerName || guard.activeTaskUID != owner.OwnerUID ||
+	if guard.activeTask == "" || guard.activeTask != owner.OwnerName || guard.activeTaskUID != owner.OwnerUID ||
 		(guard.activeTaskExpiresAt != nil && !guard.activeTaskExpiresAt.After(owner.Now)) {
 		return storagev1.FencedErrorf("session %s/%s lock owner changed or expired", owner.Namespace, owner.Name)
 	}
@@ -448,7 +450,7 @@ func (s *Store) ReleaseLockWithTokenUsage(
 			if err != nil {
 				return noResult{}, err
 			}
-			if guard.activeTask != owner.OwnerName || guard.activeTaskUID != owner.OwnerUID {
+			if guard.activeTask == "" || guard.activeTask != owner.OwnerName || guard.activeTaskUID != owner.OwnerUID {
 				return noResult{}, nil
 			}
 			// The lock's own usage counts only while the lock is live. The

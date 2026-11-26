@@ -265,3 +265,35 @@ func TestSearchFoldsASCIIOnly(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, hits)
 }
+
+// A write that names no lock owner is no owner's write: the fenced writes
+// refuse it whether or not the Session is locked, and a release with token
+// usage finds no lock to release and counts nothing.
+func TestFencedWritesNeedALockOwner(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "unlocked")
+	createSession(t, store, epoch, "locked")
+	require.NoError(t, store.AcquireLock(writeContext(t, store, epoch, "AcquireLock"),
+		namespace, "locked", "task-a", "uid-a", requestTime))
+
+	for _, name := range []string{"unlocked", "locked"} {
+		nobody := storagev1.SessionOwnerWrite{Namespace: namespace, Name: name, Now: requestTime}
+		require.ErrorIs(t, store.AppendMessagesWithLock(writeContext(t, store, epoch, "AppendMessagesWithLock"), nobody,
+			[]storagev1.SessionMessage{{ID: "m1", Role: "user", Content: "unowned"}}), storagev1.ErrFenced, name)
+		require.ErrorIs(t, store.UpdateTokenCountsWithLock(writeContext(t, store, epoch, "UpdateTokenCountsWithLock"),
+			nobody, 1, 1), storagev1.ErrFenced, name)
+		for range 2 {
+			require.NoError(t, store.ReleaseLockWithTokenUsage(writeContext(t, store, epoch, "ReleaseLockWithTokenUsage"),
+				nobody, 5, 7), name)
+		}
+		session, err := store.GetSession(t.Context(), namespace, name)
+		require.NoError(t, err)
+		require.Empty(t, session.Messages, name)
+		require.Zero(t, session.InputTokens, name)
+		require.Zero(t, session.OutputTokens, name)
+	}
+	session, err := store.GetSession(t.Context(), namespace, "locked")
+	require.NoError(t, err)
+	require.Equal(t, "task-a", session.ActiveTask, "a release that names no owner keeps the lock")
+}
