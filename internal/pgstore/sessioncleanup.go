@@ -558,10 +558,12 @@ func (s *Store) PrepareSessionCleanup(
 // generation, in one transaction. Completing an already completed cleanup
 // with the same operation succeeds.
 //
-// It archives the Session's finalized turns as turn cleanup receipts and
-// deletes the turns. The SQLite engine also deletes the turns' outbox
-// projections and the Session's control record; the layers that add those
-// records add those steps. The Session's native state goes with it, and a name deleted with
+// It deletes the Session's turns. The SQLite engine also archives the turns
+// as turn cleanup receipts with their settled outbox projections, deletes
+// the projections and the Session's control record; the layers that add
+// those records add those steps. The eligibility check refuses a Session
+// whose turns' projections have not settled, so no turn is deleted
+// unarchived. The Session's native state goes with it, and a name deleted with
 // native state stays reserved, as DeleteSession leaves it. The Session's execution events leave its
 // timeline, as DeleteSession detaches them.
 func (s *Store) CompleteSessionCleanup(ctx context.Context, request storagev1.CompleteSessionCleanupRequest) error {
@@ -599,9 +601,6 @@ func (s *Store) CompleteSessionCleanup(ctx context.Context, request storagev1.Co
 				return noResult{}, storagev1.ErrNotFound
 			}
 			if _, err := checkCleanupEligibility(ctx, tx, *intent, guard, exists); err != nil {
-				return noResult{}, err
-			}
-			if err := archiveCleanupTurns(ctx, tx, *intent); err != nil {
 				return noResult{}, err
 			}
 			if _, err := tx.Exec(ctx, `DELETE FROM session_turns WHERE namespace = $1 AND session_name = $2`,
