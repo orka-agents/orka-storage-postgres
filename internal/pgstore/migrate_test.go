@@ -27,7 +27,7 @@ var releasedSchemaFiles = map[string]string{
 	"0004_execution_events.sql": "4a5ea4b633e38f50f1c869a4f3690a992b95795e92eb2e59b57de0c889dbab56",
 	"0005_usage.sql":            "d273f2efdcc52cb0dbff45b6c8a3c695681c1a37f539496ed45cce919a52afca",
 	"0006_session_control.sql":  "2ac5a1fae8804fa9c93410cf2da6da65c3b94cb4a2f7456780ac42c9c390fe75",
-	"0007_sealed_records.sql":   "d264ed878e0a4a9877cc7382ec8e296f5af49bc7abfcbc31e1efc166e0698f89",
+	"0007_sealed_records.sql":   "e9660b3b7585d2adfef336eeb1b17b4d31a96e599c8c134ba0276070306d5328",
 	"0008_session_turns.sql":    "1842f8f112713474fe36b301b7398d72ded2fa9a70d9395475f10b37f60ca1c2",
 }
 

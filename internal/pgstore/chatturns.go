@@ -169,6 +169,15 @@ func (s *Store) CommitSessionTurn(ctx context.Context, request storagev1.CommitS
 				return noResult{}, storagev1.ConflictErrorf("session message count is %d, expected %d",
 					guard.messageCount, request.ExpectedMessageCount)
 			}
+			// A native capture can bind the Session after the turn was
+			// reserved. Its checkpoint moves only through native continuity,
+			// and the turn's messages would leave it behind the transcript.
+			if native, err := hasNativeSession(ctx, tx, session.Namespace, session.Name); err != nil {
+				return noResult{}, err
+			} else if native {
+				return noResult{}, storagev1.ConflictErrorf("native Session %s/%s must continue through an agent Task",
+					session.Namespace, session.Name)
+			}
 			inserted, err := insertSessionMessages(ctx, tx, session.Namespace, session.Name, request.Messages, dbNow)
 			if err != nil {
 				return noResult{}, err
