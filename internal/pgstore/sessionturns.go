@@ -1,11 +1,11 @@
 package pgstore
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -184,7 +184,8 @@ func normalizeSessionTurnForCreate(
 	}
 	if turn.State != storagev1.SessionTurnOpen || turn.TerminalKind != "" || turn.TerminalContent != "" ||
 		turn.FinalizationDigest != "" || turn.NativeSessionDigest != "" || turn.PublicationID != "" ||
-		turn.PublicationReceipt != nil || turn.FinalizedAt != nil {
+		turn.PublicationReceipt != nil || turn.FinalizedAt != nil || turn.ProjectionID != "" ||
+		turn.ProjectionKind != "" || turn.ProjectionDigest != "" || !turn.ProjectionAvailableAt.IsZero() {
 		return storagev1.SessionTurn{}, storagev1.ValidationErrorf("new session turn must be open and must not contain finalization data")
 	}
 	fence, err = storagev1.NormalizeEpochFence(fence)
@@ -244,8 +245,14 @@ func (s *Store) CreateSessionTurnRecord(
 			case !errors.Is(err, storagev1.ErrNotFound):
 				return nil, err
 			}
-			if _, err := lockSession(ctx, tx, namespace, name); err != nil {
+			guard, err := lockSession(ctx, tx, namespace, name)
+			if err != nil {
 				return nil, err
+			}
+			// A turn created behind a cleanup plan would leave it unable to
+			// complete, and the plan refuses the Session's deletion.
+			if guard.cleanupPending {
+				return nil, storagev1.ConflictErrorf("session %s/%s is being deleted", namespace, name)
 			}
 			if err := requireSessionUIDBinding(ctx, tx, turn.Key.SessionUID, namespace, name); err != nil {
 				return nil, err
@@ -502,6 +509,9 @@ func validateFinalizationMessageIDs(request storagev1.SealedSessionTurnFinalizat
 	if err := storagev1.ValidateControlIdentifier("terminal message ID", request.TerminalMessageID); err != nil {
 		return err
 	}
+	if request.TerminalMessageID == reservedSoulAnchorID || request.UserMessageID == reservedSoulAnchorID {
+		return storagev1.ValidationErrorf("Session identity anchors are reserved for retention maintenance")
+	}
 	if request.SkipUserPromptAppend {
 		if request.UserMessageID != "" {
 			return storagev1.ValidationErrorf("a finalization that skips the user prompt must not carry its message ID")
@@ -557,9 +567,18 @@ func finalizationMatches(
 ) bool {
 	return turn.FinalizationDigest == request.FinalizationDigest && turn.TerminalKind == request.TerminalKind &&
 		turn.NativeSessionDigest == request.NativeSessionDigest && turn.TerminalContent == request.TerminalContent &&
-		turn.PublicationID == request.PublicationID && reflect.DeepEqual(turn.PublicationReceipt, request.PublicationReceipt) &&
+		turn.PublicationID == request.PublicationID && samePublicationReceipt(turn.PublicationReceipt, request.PublicationReceipt) &&
 		turn.ProjectionID == projection.id && turn.ProjectionKind == projection.kind &&
 		turn.ProjectionDigest == projection.digest && turn.ProjectionAvailableAt.Equal(projection.availableAt)
+}
+
+// samePublicationReceipt compares receipts as they are stored, as JSON: a
+// receipt read back has no monotonic clock reading, and its times are in
+// the location their JSON names.
+func samePublicationReceipt(stored, requested *storagev1.PublicationReceipt) bool {
+	a, errA := json.Marshal(stored)
+	b, errB := json.Marshal(requested)
+	return errA == nil && errB == nil && bytes.Equal(a, b)
 }
 
 // CommitSealedSessionTurnFinalization implements
@@ -594,6 +613,11 @@ func (s *Store) CommitSealedSessionTurnFinalization(
 				return nil, err
 			}
 			if turn.State == storagev1.SessionTurnFinalized {
+				// A repeat that leaves both times to the database clock
+				// gets a later clock reading; the stored ones stand.
+				if finalization.FinalizedAt.IsZero() && finalization.Projection.AvailableAt.IsZero() {
+					projection.availableAt = turn.ProjectionAvailableAt
+				}
 				if finalizationMatches(turn, request, projection) {
 					return &turn, nil
 				}

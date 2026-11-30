@@ -99,10 +99,15 @@ func TestCleanupListsTheSessionsTurns(t *testing.T) {
 	bindSession(t, store, epoch, "turned")
 	intent := cleanupIntent("turned", turnKey("turned").SessionUID)
 	prepareCleanup(t, store, epoch, intent)
-	// A turn finalized after the plan, as a racing turn could leave it.
+	// A turn finalized after the plan, as a racing turn could leave it. A new
+	// turn is refused behind a pending plan, so the plan is set aside while
+	// the turn is created and finalized.
+	execSQL(t, store, `CREATE TABLE parked_intents AS SELECT * FROM session_cleanup_intents`)
+	execSQL(t, store, `DELETE FROM session_cleanup_intents`)
 	turn := createTurn(t, store, epoch, "turned")
 	_, err := finalize(t, store, epoch, finalization(epoch, "turned", "done"))
 	require.NoError(t, err)
+	execSQL(t, store, `INSERT INTO session_cleanup_intents SELECT * FROM parked_intents`)
 
 	turns, err := store.ListSessionCleanupTurns(t.Context(), intent)
 	require.NoError(t, err)
