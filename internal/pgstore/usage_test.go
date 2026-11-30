@@ -1,0 +1,263 @@
+package pgstore_test
+
+import (
+	"fmt"
+	"testing"
+	"time"
+
+	storagev1 "github.com/orka-agents/orka/pkg/storage/v1"
+	"github.com/stretchr/testify/require"
+
+	"github.com/orka-agents/orka-storage-postgres/internal/pgstore"
+)
+
+var usageTime = time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)
+
+// usageObservation is an observation of one counter by taskName at usageTime.
+func usageObservation(id string) storagev1.UsageObservation {
+	input, output := int64(10), int64(1)
+	return storagev1.UsageObservation{ID: id, Namespace: namespace, TaskUID: taskName, TaskName: taskName, CounterID: "counter",
+		Scope: storagev1.UsageScopeCall, Source: storagev1.UsageSourceAgent, Model: "model", InputTokens: &input,
+		OutputTokens: &output, Status: "running", ObservedAt: usageTime}
+}
+
+func recordUsage(t *testing.T, store *pgstore.Store, epoch storagev1.ControllerEpochFence, observation storagev1.UsageObservation) {
+	t.Helper()
+	require.NoError(t, store.RecordUsage(writeContext(t, store, epoch, "RecordUsage"), observation))
+}
+
+func observationIDs(observations []storagev1.UsageObservation) []string {
+	ids := make([]string, 0, len(observations))
+	for _, observation := range observations {
+		ids = append(ids, observation.ID)
+	}
+	return ids
+}
+
+// A recording waits for an earlier one of its namespace that holds its
+// accounting sequence, so observations with equal times are read in the
+// order they committed. A database sequence would let the later recording
+// commit first, and a reader that saw it could then see the earlier one
+// appear before it.
+func TestUsageAccountingOrderFollowsCommitOrder(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	recordUsage(t, store, epoch, usageObservation("probe"))
+
+	// Another session holds an uncommitted row with the next sequence, so
+	// the first recording stops at its insert after it has taken it.
+	tx, err := datasetConn(t, store).Begin(t.Context())
+	require.NoError(t, err)
+	_, err = tx.Exec(t.Context(), `INSERT INTO usage_observations (namespace, id, recorded_seq, namespace_uid, task_uid,
+			counter_id, model, observed_at, data)
+		VALUES ($1, 'held', 2, '', '', 'other', '', '2025-01-02T03:04:05.000000000Z', '{}')`, namespace)
+	require.NoError(t, err)
+
+	firstCtx := writeContext(t, store, epoch, "RecordUsage")
+	first := inBackground(func() error { return store.RecordUsage(firstCtx, usageObservation("first")) })
+	waitForLockWaiter(t, store, "INSERT INTO usage_observations ")
+	secondCtx := writeContext(t, store, epoch, "RecordUsage")
+	second := inBackground(func() error { return store.RecordUsage(secondCtx, usageObservation("second")) })
+	waitUntilBlockedOrDone(t, store, "INSERT INTO usage_observation_seqs", func() bool { return len(second) > 0 })
+	overtook := len(second) > 0
+
+	require.NoError(t, tx.Rollback(t.Context()))
+	require.NoError(t, <-first)
+	require.NoError(t, <-second)
+	require.False(t, overtook, "a recording committed before an earlier one that holds a lower sequence")
+	observations, err := store.ListTaskCounterObservations(t.Context(), namespace, taskName)
+	require.NoError(t, err)
+	require.Equal(t, []string{"probe", "first", "second"}, observationIDs(observations))
+}
+
+// Concurrent recordings queue on the namespace's counter row, and the
+// runner retries the serialization failures that follow, so a burst of
+// recordings all commit with distinct sequences.
+func TestConcurrentUsageRecordingsAllCommit(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	const recorders = 16
+	results := make([]<-chan error, recorders)
+	for i := range recorders {
+		ctx := writeContext(t, store, epoch, "RecordUsage")
+		observation := usageObservation(fmt.Sprintf("burst-%d", i))
+		results[i] = inBackground(func() error { return store.RecordUsage(ctx, observation) })
+	}
+	for i := range recorders {
+		require.NoError(t, <-results[i])
+	}
+	var distinct, highest int64
+	require.NoError(t, datasetConn(t, store).QueryRow(t.Context(),
+		`SELECT count(DISTINCT recorded_seq), max(recorded_seq) FROM usage_observations WHERE namespace = $1`,
+		namespace).Scan(&distinct, &highest))
+	require.EqualValues(t, recorders, distinct)
+	require.EqualValues(t, recorders, highest, "sequences have no gaps")
+}
+
+// Each namespace has its own accounting sequence, so recordings in
+// different namespaces do not queue on one row.
+func TestUsageAccountingSequencesArePerNamespace(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	recordUsage(t, store, epoch, usageObservation("first"))
+	release := holdLock(t, store, `SELECT * FROM usage_observation_seqs WHERE namespace = 'tenant-a' FOR UPDATE`)
+	blockedCtx := writeContext(t, store, epoch, "RecordUsage")
+	blocked := inBackground(func() error { return store.RecordUsage(blockedCtx, usageObservation("second")) })
+	waitForLockWaiter(t, store, "INSERT INTO usage_observation_seqs")
+
+	other := usageObservation("first")
+	other.Namespace = "tenant-b"
+	otherCtx := writeContext(t, store, epoch, "RecordUsage")
+	recorded := inBackground(func() error { return store.RecordUsage(otherCtx, other) })
+	select {
+	case err := <-recorded:
+		require.NoError(t, err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("a recording in another namespace waited for this namespace's sequence")
+	}
+	require.Empty(t, blocked, "the recording in the held namespace waits")
+	release()
+	require.NoError(t, <-blocked)
+}
+
+// A rerun of RegisterUsageTask starts again from the request: the phase the
+// first attempt added to a new Task's history is not added twice.
+func TestRegisterUsageTaskRunsAgainFromTheRequest(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+
+	// The other transaction holds the receipts, so the first attempt stops
+	// at its receipt after it has inserted the Task's row. The other
+	// transaction then inserts the same row; the two wait for each other,
+	// and the first attempt, waiting longest, is the deadlock victim.
+	other, err := datasetConn(t, store).Begin(t.Context())
+	require.NoError(t, err)
+	_, err = other.Exec(t.Context(), `LOCK TABLE operation_receipts IN EXCLUSIVE MODE`)
+	require.NoError(t, err)
+	ctx := writeContext(t, store, epoch, "RegisterUsageTask")
+	task := storagev1.UsageTask{Namespace: namespace, TaskUID: "uid-1", TaskName: taskName, Phase: "Running", StartedAt: usageTime}
+	registered := inBackground(func() error { return store.RegisterUsageTask(ctx, task) })
+	waitForLockWaiter(t, store, "INSERT INTO operation_receipts")
+	retriesBefore := store.Retries()
+	_, err = other.Exec(t.Context(), `INSERT INTO usage_tasks (namespace, task_uid, task_name, namespace_uid, work_id,
+			repository, pr_number, session_name, phase, started_at, data)
+		VALUES ($1, 'uid-1', 'other', '', '', '', 0, '', 'Running', '2025-01-02T03:04:05.000000000Z', '{}')`, namespace)
+	require.NoError(t, err)
+	require.NoError(t, other.Rollback(t.Context()))
+
+	require.NoError(t, <-registered)
+	require.Greater(t, store.Retries(), retriesBefore, "the first attempt ran again")
+	data, err := store.LoadUsage(t.Context(), storagev1.UsageFilter{Namespaces: []string{namespace}})
+	require.NoError(t, err)
+	require.Len(t, data.Tasks, 1)
+	require.Len(t, data.Tasks[0].PhaseHistory, 1, "one phase observation, recorded by the attempt that committed")
+	require.Empty(t, task.PhaseHistory, "the caller's request is unchanged")
+}
+
+// A report refuses a selection past MaxRecords, counted across its
+// namespaces, and returns one of exactly MaxRecords.
+func TestLoadUsageStopsAtMaxRecords(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	for _, tenant := range []string{namespace, "tenant-b"} {
+		task := storagev1.UsageTask{Namespace: tenant, TaskUID: "uid-1", TaskName: taskName, Phase: "Running", StartedAt: usageTime}
+		require.NoError(t, store.RegisterUsageTask(writeContext(t, store, epoch, "RegisterUsageTask"), task))
+		observation := usageObservation("observation-1")
+		observation.Namespace, observation.TaskUID = tenant, "uid-1"
+		recordUsage(t, store, epoch, observation)
+	}
+	filter := storagev1.UsageFilter{Namespaces: []string{namespace, "tenant-b"}, MaxRecords: 4}
+	data, err := store.LoadUsage(t.Context(), filter)
+	require.NoError(t, err)
+	require.Len(t, data.Tasks, 2)
+	require.Len(t, data.Observations, 2)
+
+	filter.MaxRecords = 3
+	_, err = store.LoadUsage(t.Context(), filter)
+	require.ErrorIs(t, err, storagev1.ErrUsageSelectionTooLarge)
+	filter.Namespaces, filter.MaxRecords = []string{namespace}, 1
+	_, err = store.LoadUsage(t.Context(), filter)
+	require.ErrorIs(t, err, storagev1.ErrUsageSelectionTooLarge)
+}
+
+// A report lists observations with equal times in accounting order, not by
+// their IDs.
+func TestLoadUsageListsEqualTimesInAccountingOrder(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	for _, id := range []string{"z", "a", "m"} {
+		recordUsage(t, store, epoch, usageObservation(id))
+	}
+	data, err := store.LoadUsage(t.Context(), storagev1.UsageFilter{Namespaces: []string{namespace}})
+	require.NoError(t, err)
+	require.Equal(t, []string{"z", "a", "m"}, observationIDs(data.Observations))
+}
+
+// Retention compares a Task's last phase time at second precision, as the
+// SQLite engine does: a Task whose last phase is in the cutoff's second,
+// even before the cutoff itself, keeps its work.
+func TestPruneUsageComparesPhaseTimesBySecond(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	start := time.Now().UTC().Add(-120 * 24 * time.Hour).Truncate(time.Second)
+	cutoffSecond := time.Now().UTC().Add(-90 * 24 * time.Hour).Truncate(time.Second)
+	require.NoError(t, store.RegisterUsageWork(writeContext(t, store, epoch, "RegisterUsageWork"), storagev1.UsageWorkRequest{
+		Namespace: namespace, MonitorName: "monitor", MonitorUID: "monitor-uid", Repository: "org/repo", Kind: "issue",
+		Number: 1, StartedAt: start}))
+	work := storagev1.UsageWorkID(namespace, "monitor-uid", "org/repo", "issue", 1)
+	require.NoError(t, store.RegisterUsageTask(writeContext(t, store, epoch, "RegisterUsageTask"), storagev1.UsageTask{
+		Namespace: namespace, TaskUID: "uid-1", TaskName: taskName, WorkID: work, Phase: "Succeeded", StartedAt: start,
+		PhaseObservedAt: cutoffSecond.Add(100 * time.Millisecond)}))
+
+	require.NoError(t, store.PruneUsage(writeContext(t, store, epoch, "PruneUsage"), cutoffSecond.Add(900*time.Millisecond)))
+	data, err := store.LoadUsage(t.Context(), storagev1.UsageFilter{Namespaces: []string{namespace}})
+	require.NoError(t, err)
+	require.Len(t, data.Works, 1, "a Task finished in the cutoff's second keeps its work")
+	require.Len(t, data.Tasks, 1)
+
+	require.NoError(t, store.PruneUsage(writeContext(t, store, epoch, "PruneUsage"), cutoffSecond.Add(time.Second)))
+	data, err = store.LoadUsage(t.Context(), storagev1.UsageFilter{Namespaces: []string{namespace}})
+	require.NoError(t, err)
+	require.Empty(t, data.Works, "a cutoff in the next second expires the cohort")
+	require.Empty(t, data.Tasks)
+}
+
+// A pull request linked from several works is listed once for refresh.
+func TestUsagePullRequestLinksListAPullRequestOnce(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	for number := int64(1); number <= 2; number++ {
+		require.NoError(t, store.RegisterUsageWork(writeContext(t, store, epoch, "RegisterUsageWork"), storagev1.UsageWorkRequest{
+			Namespace: namespace, MonitorName: "monitor", MonitorUID: "monitor-uid", Repository: "org/repo", Kind: "issue",
+			Number: number, StartedAt: usageTime}))
+		require.NoError(t, store.LinkUsagePullRequest(writeContext(t, store, epoch, "LinkUsagePullRequest"), storagev1.UsagePRLink{
+			Namespace: namespace, WorkID: storagev1.UsageWorkID(namespace, "monitor-uid", "org/repo", "issue", number),
+			Repository: "org/repo", Number: 7, Origin: storagev1.UsagePRAssisted, EvidenceID: "evidence", LinkedAt: usageTime}))
+	}
+	links, err := store.ListUsagePullRequestLinks(t.Context(), namespace, "monitor-uid", usageTime.Add(time.Hour), 10)
+	require.NoError(t, err)
+	require.Len(t, links, 1)
+	require.EqualValues(t, 7, links[0].Number)
+}
+
+// Concurrent snapshots of one Task conflict at their upserts, and the runner
+// merges the ones that failed again, so every phase observation is kept.
+func TestConcurrentUsageTaskSnapshotsAllMerge(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	const snapshots = 8
+	results := make([]<-chan error, snapshots)
+	for i := range snapshots {
+		ctx := writeContext(t, store, epoch, "RegisterUsageTask")
+		task := storagev1.UsageTask{Namespace: namespace, TaskUID: "uid-1", TaskName: taskName, Phase: "Running",
+			StartedAt: usageTime, PhaseObservedAt: usageTime.Add(time.Duration(i) * time.Second)}
+		results[i] = inBackground(func() error { return store.RegisterUsageTask(ctx, task) })
+	}
+	for i := range snapshots {
+		require.NoError(t, <-results[i])
+	}
+	data, err := store.LoadUsage(t.Context(), storagev1.UsageFilter{Namespaces: []string{namespace}})
+	require.NoError(t, err)
+	require.Len(t, data.Tasks, 1)
+	require.Len(t, data.Tasks[0].PhaseHistory, snapshots)
+}

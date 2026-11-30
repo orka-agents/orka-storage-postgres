@@ -21,6 +21,10 @@ var ported = []string{
 	`(artifacts|artifact-write-order)(/|$)`,
 	// Sessions: records, transcripts, locks, chat turns and lease clocks.
 	`(sessions|session-locks|chat-turns|lease-clocks)(/|$)`,
+	// Usage accounting, and the usage cases of the cross-cutting families.
+	`usage(/|$)`,
+	`timestamps/usage_records$`,
+	`concurrency/a_usage_observation_replayed_during_retention_is_recorded$`,
 	// The write-catalog cases of the ported writes.
 	`(write-envelopes|missing-envelopes|maintenance|durability/restart)/` + portedWrites + `(/|$)`,
 }
@@ -31,7 +35,8 @@ const portedWrites = `(AdvanceWriteWatermark|SaveResult|DeleteResult|SavePromptR
 	`RevokeTaskJob|DeleteTaskJobRevocations|SaveArtifact|DeleteArtifacts|` +
 	`CreateSession|DeleteSession|AcquireLock|ReleaseLock|IsLocked|AppendMessages|AppendMessagesWithLock|` +
 	`UpdateTokenCounts|UpdateTokenCountsWithLock|ReleaseLockWithTokenUsage|AcquireChatTurn|ReleaseChatTurn|` +
-	`CommitSessionTurn)`
+	`CommitSessionTurn|RegisterUsageWork|RegisterUsageTask|RecordUsage|LinkUsagePullRequest|RecordUsagePullRequest|` +
+	`PruneUsage)`
 
 // waiting lists the cases of ported families that set up or check records
 // of a family not ported yet, with the family they wait for.
