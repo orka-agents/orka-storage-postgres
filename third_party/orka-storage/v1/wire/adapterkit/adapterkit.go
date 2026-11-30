@@ -44,6 +44,8 @@ var limitedClasses = []storagev1.CallClass{
 	storagev1.CallControl, storagev1.CallInteractive, storagev1.CallBackground, storagev1.CallBulk,
 }
 
+var _ wire.TapAuthenticator = (*credentialStore)(nil)
+
 type Config struct {
 	State          storagev1.StateProvider
 	Artifacts      storagev1.ArtifactProvider

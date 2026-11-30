@@ -1,6 +1,7 @@
 package adapterkit_test
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
@@ -30,8 +31,20 @@ type tokenReviewAPI struct {
 	down      atomic.Bool
 	reviews   atomic.Int32
 
-	mu    sync.Mutex
-	users map[string]string
+	mu       sync.Mutex
+	users    map[string]string
+	held     string
+	reviewed func()
+	release  chan struct{}
+}
+
+func (a *tokenReviewAPI) hold(token string) (reviewed <-chan struct{}, release func()) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	signal := make(chan struct{})
+	a.held, a.reviewed, a.release = token, sync.OnceFunc(func() { close(signal) }), make(chan struct{})
+	held := a.release
+	return signal, sync.OnceFunc(func() { close(held) })
 }
 
 func newTokenReviewAPI(t *testing.T) *tokenReviewAPI {
@@ -68,7 +81,16 @@ func (a *tokenReviewAPI) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	a.mu.Lock()
 	username, ok := a.users[review.Spec.Token]
+	held, reviewed, release := review.Spec.Token == a.held, a.reviewed, a.release
 	a.mu.Unlock()
+	if held {
+		reviewed()
+		select {
+		case <-release:
+		case <-r.Context().Done():
+			return
+		}
+	}
 	status := map[string]any{"authenticated": false}
 	if ok {
 		status = map[string]any{"authenticated": true, "audiences": review.Spec.Audiences, "user": map[string]any{"username": username}}
@@ -157,6 +179,46 @@ func TestServeAuthenticatesServiceAccountTokens(t *testing.T) {
 	for _, secret := range []string{token, fresh, "adapter-own-token"} {
 		require.NotContains(t, metrics, secret)
 	}
+}
+
+type contextToken struct{}
+
+type tokenFromContext struct{}
+
+func (tokenFromContext) GetRequestMetadata(ctx context.Context, _ ...string) (map[string]string, error) {
+	token, _ := ctx.Value(contextToken{}).(string)
+	return map[string]string{"authorization": "Bearer " + token}, nil
+}
+
+func (tokenFromContext) RequireTransportSecurity() bool { return true }
+
+func TestServeKeepsAConnectionResponsiveWhileATokenIsReviewed(t *testing.T) {
+	api := newTokenReviewAPI(t)
+	f := newFixture(t)
+	running := start(t, f, f.serviceAccountConfig(t, api, newMemoryArtifacts()))
+	client := wire.NewClient(running.dial(t, nil, tokenFromContext{}), wire.ClientConfig{})
+	cached := api.issue(controllerAccount)
+	require.NoError(t, client.HealthCheck(context.WithValue(t.Context(), contextToken{}, cached)))
+
+	slow := api.issue(controllerAccount)
+	reviewed, release := api.hold(slow)
+	defer release()
+	slowDone := make(chan error, 1)
+	go func() {
+		slowDone <- client.HealthCheck(context.WithValue(t.Context(), contextToken{}, slow))
+	}()
+	select {
+	case <-reviewed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the slow token was never reviewed")
+	}
+
+	ctx, cancel := context.WithTimeout(context.WithValue(t.Context(), contextToken{}, cached), 2*time.Second)
+	defer cancel()
+	require.NoError(t, client.HealthCheck(ctx), "a call with a cached token waits for no other call's review")
+
+	release()
+	require.NoError(t, <-slowDone, "the slow token is accepted once its review answers")
 }
 
 func TestServeRequiresCertificateAndServiceAccountToken(t *testing.T) {
