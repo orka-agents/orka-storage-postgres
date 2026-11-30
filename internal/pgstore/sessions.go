@@ -1,0 +1,476 @@
+package pgstore
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	storagev1 "github.com/orka-agents/orka/pkg/storage/v1"
+)
+
+// sessionGuard is the part of a Session row that lease decisions read. A
+// write reads it with lockSession, which holds the row until the write
+// commits.
+type sessionGuard struct {
+	sessionType         string
+	activeTask          string
+	activeTaskUID       string
+	activeTaskExpiresAt *time.Time
+	chatTurnID          string
+	chatTurnExpiresAt   *time.Time
+	messageCount        int64
+}
+
+// taskLockLive reports whether a Task holds the lock at now: a durable lock,
+// or a transient one that has not expired.
+func (g sessionGuard) taskLockLive(now time.Time) bool {
+	return g.activeTask != "" && (g.activeTaskExpiresAt == nil || g.activeTaskExpiresAt.After(now))
+}
+
+// chatTurnLive reports whether a chat turn holds a reservation at now.
+func (g sessionGuard) chatTurnLive(now time.Time) bool {
+	return g.chatTurnID != "" && g.chatTurnExpiresAt != nil && g.chatTurnExpiresAt.After(now)
+}
+
+// lockSession reads a Session's guard and locks its row until the
+// transaction ends, so writes to one Session take effect one at a time.
+func lockSession(ctx context.Context, tx pgx.Tx, namespace, name string) (sessionGuard, error) {
+	var guard sessionGuard
+	var taskExpiresAt, turnExpiresAt *string
+	err := tx.QueryRow(ctx, `SELECT session_type, active_task, active_task_uid, active_task_expires_at,
+			chat_turn_id, chat_turn_expires_at, message_count
+		FROM sessions WHERE namespace = $1 AND name = $2 FOR NO KEY UPDATE`, namespace, name).Scan(
+		&guard.sessionType, &guard.activeTask, &guard.activeTaskUID, &taskExpiresAt,
+		&guard.chatTurnID, &turnExpiresAt, &guard.messageCount)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return sessionGuard{}, storagev1.ErrNotFound
+	}
+	if err != nil {
+		return sessionGuard{}, fmt.Errorf("lock session %s/%s: %w", namespace, name, err)
+	}
+	if guard.activeTaskExpiresAt, err = decodeOptionalTime(taskExpiresAt); err != nil {
+		return sessionGuard{}, err
+	}
+	if guard.chatTurnExpiresAt, err = decodeOptionalTime(turnExpiresAt); err != nil {
+		return sessionGuard{}, err
+	}
+	return guard, nil
+}
+
+// requireRequestTime refuses a lease decision without the time of the
+// request: a provider never judges a lease on its own clock.
+func requireRequestTime(what string, now time.Time) error {
+	if now.IsZero() {
+		return storagev1.ValidationErrorf("%s requires the request time", what)
+	}
+	return nil
+}
+
+// CreateSession implements storagev1.SessionStore.
+func (s *Store) CreateSession(ctx context.Context, session *storagev1.SessionRecord) error {
+	_, err := writeOperation(ctx, s, "CreateSession", nil,
+		func(ctx context.Context, tx pgx.Tx, _ time.Time) (noResult, error) {
+			if session == nil {
+				return noResult{}, storagev1.ValidationErrorf("session is required")
+			}
+			createdAt, err := encodeTime(session.CreatedAt.UTC())
+			if err != nil {
+				return noResult{}, err
+			}
+			updatedAt, err := encodeTime(session.UpdatedAt.UTC())
+			if err != nil {
+				return noResult{}, err
+			}
+			created, err := tx.Exec(ctx, `INSERT INTO sessions (namespace, name, session_type, active_task, active_task_uid,
+					message_count, input_tokens, output_tokens, cancelled, created_at, updated_at)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+				ON CONFLICT (namespace, name) DO NOTHING`,
+				session.Namespace, session.Name, session.SessionType, session.ActiveTask, session.ActiveTaskUID,
+				session.MessageCount, session.InputTokens, session.OutputTokens, session.Cancelled, createdAt, updatedAt)
+			if err != nil {
+				return noResult{}, fmt.Errorf("create session %s/%s: %w", session.Namespace, session.Name, err)
+			}
+			if created.RowsAffected() != 1 {
+				return noResult{}, storagev1.ConflictErrorf("session %s/%s exists", session.Namespace, session.Name)
+			}
+			return noResult{}, nil
+		})
+	return err
+}
+
+const sessionColumns = `namespace, name, session_type, active_task, active_task_uid, message_count,
+	input_tokens, output_tokens, cancelled, created_at, updated_at`
+
+// GetSession implements storagev1.SessionStore: the Session and its
+// transcript, read from one snapshot so the message count matches the
+// messages.
+func (s *Store) GetSession(ctx context.Context, namespace, name string) (*storagev1.SessionRecord, error) {
+	var session *storagev1.SessionRecord
+	err := s.read(ctx, "GetSession", func(ctx context.Context, tx pgx.Tx) error {
+		if err := checkContextFence(ctx, tx, readGuards); err != nil {
+			return err
+		}
+		session = &storagev1.SessionRecord{}
+		var createdAt, updatedAt string
+		err := tx.QueryRow(ctx, `SELECT `+sessionColumns+` FROM sessions WHERE namespace = $1 AND name = $2`,
+			namespace, name).Scan(&session.Namespace, &session.Name, &session.SessionType, &session.ActiveTask,
+			&session.ActiveTaskUID, &session.MessageCount, &session.InputTokens, &session.OutputTokens,
+			&session.Cancelled, &createdAt, &updatedAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return storagev1.ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("read session %s/%s: %w", namespace, name, err)
+		}
+		if session.CreatedAt, err = decodeTime(createdAt); err != nil {
+			return err
+		}
+		if session.UpdatedAt, err = decodeTime(updatedAt); err != nil {
+			return err
+		}
+		session.Messages, err = loadTranscript(ctx, tx, namespace, name, 0, 0)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return session, nil
+}
+
+// GetSessionType implements storagev1.SessionStore.
+func (s *Store) GetSessionType(ctx context.Context, namespace, name string) (string, error) {
+	var sessionType string
+	err := s.read(ctx, "GetSessionType", func(ctx context.Context, tx pgx.Tx) error {
+		if err := checkContextFence(ctx, tx, readGuards); err != nil {
+			return err
+		}
+		err := tx.QueryRow(ctx, `SELECT session_type FROM sessions WHERE namespace = $1 AND name = $2`,
+			namespace, name).Scan(&sessionType)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return storagev1.ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("read the type of session %s/%s: %w", namespace, name, err)
+		}
+		return nil
+	})
+	return sessionType, err
+}
+
+// GetSessionCreatedAt implements storagev1.SessionStore.
+func (s *Store) GetSessionCreatedAt(ctx context.Context, namespace, name string) (time.Time, error) {
+	var createdAt time.Time
+	err := s.read(ctx, "GetSessionCreatedAt", func(ctx context.Context, tx pgx.Tx) error {
+		var stored string
+		err := tx.QueryRow(ctx, `SELECT created_at FROM sessions WHERE namespace = $1 AND name = $2`,
+			namespace, name).Scan(&stored)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return storagev1.ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("read the creation time of session %s/%s: %w", namespace, name, err)
+		}
+		createdAt, err = decodeTime(stored)
+		return err
+	})
+	return createdAt, err
+}
+
+const sessionMetadataColumns = `name, session_type, message_count, input_tokens, output_tokens,
+	created_at, updated_at, active_task, active_task_uid`
+
+// ListSessions implements storagev1.SessionStore, in name order.
+func (s *Store) ListSessions(ctx context.Context, namespace string) ([]storagev1.SessionMetadata, error) {
+	var sessions []storagev1.SessionMetadata
+	err := s.read(ctx, "ListSessions", func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT `+sessionMetadataColumns+` FROM sessions
+			WHERE namespace = $1 ORDER BY name`, namespace)
+		if err != nil {
+			return fmt.Errorf("list sessions: %w", err)
+		}
+		sessions, err = scanSessionMetadata(rows)
+		return err
+	})
+	return sessions, err
+}
+
+// ListSessionsPage implements storagev1.SessionStore: newest first, by
+// creation time and then name, after the cursor.
+func (s *Store) ListSessionsPage(
+	ctx context.Context, namespace string, after *storagev1.SessionPageCursor, limit int, excludeType string,
+) ([]storagev1.SessionMetadata, bool, error) {
+	if limit <= 0 {
+		return nil, false, nil
+	}
+	var afterCreatedAt, afterName *string
+	if after != nil {
+		encoded, err := encodeTime(after.CreatedAt.UTC())
+		if err != nil {
+			return nil, false, err
+		}
+		afterCreatedAt, afterName = &encoded, &after.Name
+	}
+	var sessions []storagev1.SessionMetadata
+	err := s.read(ctx, "ListSessionsPage", func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT `+sessionMetadataColumns+` FROM sessions
+			WHERE namespace = $1 AND ($2 = '' OR session_type <> $2)
+				AND ($3::text IS NULL OR created_at < $3 OR (created_at = $3 AND name > $4))
+			ORDER BY created_at DESC, name
+			LIMIT $5`, namespace, excludeType, afterCreatedAt, afterName, int64(limit)+1)
+		if err != nil {
+			return fmt.Errorf("list a page of sessions: %w", err)
+		}
+		sessions, err = scanSessionMetadata(rows)
+		return err
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	if len(sessions) > limit {
+		return sessions[:limit], true, nil
+	}
+	return sessions, false, nil
+}
+
+func scanSessionMetadata(rows pgx.Rows) ([]storagev1.SessionMetadata, error) {
+	defer rows.Close()
+	var sessions []storagev1.SessionMetadata
+	for rows.Next() {
+		var m storagev1.SessionMetadata
+		var createdAt, updatedAt string
+		if err := rows.Scan(&m.Name, &m.SessionType, &m.MessageCount, &m.InputTokens, &m.OutputTokens,
+			&createdAt, &updatedAt, &m.ActiveTask, &m.ActiveTaskUID); err != nil {
+			return nil, fmt.Errorf("read a session: %w", err)
+		}
+		var err error
+		if m.CreatedAt, err = decodeTime(createdAt); err != nil {
+			return nil, err
+		}
+		if m.UpdatedAt, err = decodeTime(updatedAt); err != nil {
+			return nil, err
+		}
+		sessions = append(sessions, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list sessions: %w", err)
+	}
+	return sessions, nil
+}
+
+// DeleteSession implements storagev1.SessionStore. A chat turn reservation
+// or Task lock live at now keeps the Session. Deleting a Session advances
+// its namespace's Task data cleanup generation, as the SQLite engine does,
+// even when the Session is already gone.
+func (s *Store) DeleteSession(ctx context.Context, namespace, name string, now time.Time) error {
+	_, err := writeOperation(ctx, s, "DeleteSession", nil,
+		func(ctx context.Context, tx pgx.Tx, _ time.Time) (noResult, error) {
+			if err := requireRequestTime("session deletion", now); err != nil {
+				return noResult{}, err
+			}
+			guard, err := lockSession(ctx, tx, namespace, name)
+			exists := err == nil
+			if err != nil && !errors.Is(err, storagev1.ErrNotFound) {
+				return noResult{}, err
+			}
+			if exists {
+				if guard.chatTurnLive(now) || guard.taskLockLive(now) {
+					return noResult{}, storagev1.ConflictErrorf("session %s/%s is locked or has an active chat turn", namespace, name)
+				}
+				if guard.sessionType == storagev1.SessionTypeGateway {
+					return noResult{}, storagev1.ErrGatewayOwnedSession
+				}
+			}
+			if err := advanceTaskDataCleanup(ctx, tx, namespace); err != nil {
+				return noResult{}, err
+			}
+			if !exists {
+				return noResult{}, nil
+			}
+			if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE namespace = $1 AND name = $2`, namespace, name); err != nil {
+				return noResult{}, fmt.Errorf("delete session %s/%s: %w", namespace, name, err)
+			}
+			return noResult{}, nil
+		})
+	return err
+}
+
+// AcquireLock implements storagev1.SessionStore. The lock's owner may take
+// it again; a transient lock or chat turn reservation that has expired at
+// now is reclaimed.
+func (s *Store) AcquireLock(ctx context.Context, namespace, name, taskName, taskUID string, now time.Time) error {
+	_, err := writeOperation(ctx, s, "AcquireLock", nil,
+		func(ctx context.Context, tx pgx.Tx, _ time.Time) (noResult, error) {
+			if err := requireRequestTime("session lock acquisition", now); err != nil {
+				return noResult{}, err
+			}
+			guard, err := lockSession(ctx, tx, namespace, name)
+			if err != nil {
+				return noResult{}, err
+			}
+			owner := guard.activeTask == taskName && (guard.activeTaskUID == "" || guard.activeTaskUID == taskUID)
+			if (guard.taskLockLive(now) && !owner) || guard.chatTurnLive(now) {
+				return noResult{}, storagev1.ConflictErrorf("session %s/%s is already locked or has an active chat turn", namespace, name)
+			}
+			if _, err := tx.Exec(ctx, `UPDATE sessions SET active_task = $3, active_task_uid = $4, active_task_expires_at = NULL,
+					chat_turn_id = '', chat_turn_expires_at = NULL
+				WHERE namespace = $1 AND name = $2`, namespace, name, taskName, taskUID); err != nil {
+				return noResult{}, fmt.Errorf("lock session %s/%s: %w", namespace, name, err)
+			}
+			return noResult{}, nil
+		})
+	return err
+}
+
+// ReleaseLock implements storagev1.SessionStore: it clears the lock only for
+// the Task incarnation that holds it.
+func (s *Store) ReleaseLock(ctx context.Context, namespace, name, taskName, taskUID string) error {
+	_, err := writeOperation(ctx, s, "ReleaseLock", nil,
+		func(ctx context.Context, tx pgx.Tx, _ time.Time) (noResult, error) {
+			if _, err := tx.Exec(ctx, `UPDATE sessions SET active_task = '', active_task_uid = '', active_task_expires_at = NULL
+				WHERE namespace = $1 AND name = $2 AND active_task = $3 AND active_task_uid = $4`,
+				namespace, name, taskName, taskUID); err != nil {
+				return noResult{}, fmt.Errorf("unlock session %s/%s: %w", namespace, name, err)
+			}
+			return noResult{}, nil
+		})
+	return err
+}
+
+// IsLocked implements storagev1.SessionStore. It is a write: it clears a
+// transient Task lock that has expired at now.
+func (s *Store) IsLocked(ctx context.Context, namespace, name, currentTask, currentTaskUID string, now time.Time) (bool, error) {
+	return writeOperation(ctx, s, "IsLocked", nil,
+		func(ctx context.Context, tx pgx.Tx, _ time.Time) (bool, error) {
+			if err := requireRequestTime("session lock check", now); err != nil {
+				return false, err
+			}
+			guard, err := lockSession(ctx, tx, namespace, name)
+			if err != nil {
+				return false, err
+			}
+			if guard.chatTurnLive(now) {
+				return true, nil
+			}
+			if guard.activeTask == "" {
+				return false, nil
+			}
+			if guard.taskLockLive(now) {
+				return guard.activeTask != currentTask || (guard.activeTaskUID != "" && guard.activeTaskUID != currentTaskUID), nil
+			}
+			if _, err := tx.Exec(ctx, `UPDATE sessions SET active_task = '', active_task_uid = '', active_task_expires_at = NULL
+				WHERE namespace = $1 AND name = $2`, namespace, name); err != nil {
+				return false, fmt.Errorf("clear the expired lock of session %s/%s: %w", namespace, name, err)
+			}
+			return false, nil
+		})
+}
+
+// UpdateTokenCounts implements storagev1.SessionStore. A missing Session is
+// not an error, as in the SQLite engine.
+func (s *Store) UpdateTokenCounts(ctx context.Context, namespace, name string, inputTokens, outputTokens int) error {
+	_, err := writeOperation(ctx, s, "UpdateTokenCounts", nil,
+		func(ctx context.Context, tx pgx.Tx, now time.Time) (noResult, error) {
+			updatedAt, err := encodeTime(now)
+			if err != nil {
+				return noResult{}, err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE sessions
+				SET input_tokens = input_tokens + $3, output_tokens = output_tokens + $4, updated_at = $5
+				WHERE namespace = $1 AND name = $2`, namespace, name, inputTokens, outputTokens, updatedAt); err != nil {
+				return noResult{}, fmt.Errorf("count the tokens of session %s/%s: %w", namespace, name, err)
+			}
+			return noResult{}, nil
+		})
+	return err
+}
+
+// verifySessionOwner requires owner to hold the Session's lock at owner.Now.
+// An unlocked Session has no owner, so a write that names none is refused
+// too.
+func verifySessionOwner(guard sessionGuard, owner storagev1.SessionOwnerWrite) error {
+	if guard.activeTask == "" || guard.activeTask != owner.OwnerName || guard.activeTaskUID != owner.OwnerUID ||
+		(guard.activeTaskExpiresAt != nil && !guard.activeTaskExpiresAt.After(owner.Now)) {
+		return storagev1.FencedErrorf("session %s/%s lock owner changed or expired", owner.Namespace, owner.Name)
+	}
+	return nil
+}
+
+// UpdateTokenCountsWithLock implements storagev1.FencedSessionWriteStore.
+func (s *Store) UpdateTokenCountsWithLock(
+	ctx context.Context, owner storagev1.SessionOwnerWrite, inputTokens, outputTokens int,
+) error {
+	_, err := writeOperation(ctx, s, "UpdateTokenCountsWithLock", nil,
+		func(ctx context.Context, tx pgx.Tx, _ time.Time) (noResult, error) {
+			if err := requireRequestTime("session owner write", owner.Now); err != nil {
+				return noResult{}, err
+			}
+			guard, err := lockSession(ctx, tx, owner.Namespace, owner.Name)
+			if errors.Is(err, storagev1.ErrNotFound) {
+				return noResult{}, storagev1.FencedErrorf("session %s/%s lock owner changed or expired", owner.Namespace, owner.Name)
+			}
+			if err != nil {
+				return noResult{}, err
+			}
+			if err := verifySessionOwner(guard, owner); err != nil {
+				return noResult{}, err
+			}
+			updatedAt, err := encodeTime(owner.Now.UTC())
+			if err != nil {
+				return noResult{}, err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE sessions
+				SET input_tokens = input_tokens + $3, output_tokens = output_tokens + $4, updated_at = $5
+				WHERE namespace = $1 AND name = $2`,
+				owner.Namespace, owner.Name, inputTokens, outputTokens, updatedAt); err != nil {
+				return noResult{}, fmt.Errorf("count the tokens of session %s/%s: %w", owner.Namespace, owner.Name, err)
+			}
+			return noResult{}, nil
+		})
+	return err
+}
+
+// ReleaseLockWithTokenUsage implements storagev1.FencedSessionWriteStore: it
+// releases the owner's lock and adds the owner's token usage while that lock
+// is still live at owner.Now. A replay after the release matches no lock and
+// counts nothing.
+func (s *Store) ReleaseLockWithTokenUsage(
+	ctx context.Context, owner storagev1.SessionOwnerWrite, inputTokens, outputTokens int,
+) error {
+	_, err := writeOperation(ctx, s, "ReleaseLockWithTokenUsage", nil,
+		func(ctx context.Context, tx pgx.Tx, _ time.Time) (noResult, error) {
+			if err := requireRequestTime("session owner write", owner.Now); err != nil {
+				return noResult{}, err
+			}
+			guard, err := lockSession(ctx, tx, owner.Namespace, owner.Name)
+			if errors.Is(err, storagev1.ErrNotFound) {
+				return noResult{}, nil
+			}
+			if err != nil {
+				return noResult{}, err
+			}
+			if guard.activeTask == "" || guard.activeTask != owner.OwnerName || guard.activeTaskUID != owner.OwnerUID {
+				return noResult{}, nil
+			}
+			// The lock's own usage counts only while the lock is live. The
+			// decision is this attempt's: a rerun decides again.
+			input, output := inputTokens, outputTokens
+			if guard.activeTaskExpiresAt != nil && !guard.activeTaskExpiresAt.After(owner.Now) {
+				input, output = 0, 0
+			}
+			updatedAt, err := encodeTime(owner.Now.UTC())
+			if err != nil {
+				return noResult{}, err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE sessions
+				SET input_tokens = input_tokens + $3, output_tokens = output_tokens + $4, updated_at = $5,
+					active_task = '', active_task_uid = '', active_task_expires_at = NULL
+				WHERE namespace = $1 AND name = $2`,
+				owner.Namespace, owner.Name, input, output, updatedAt); err != nil {
+				return noResult{}, fmt.Errorf("unlock session %s/%s: %w", owner.Namespace, owner.Name, err)
+			}
+			return noResult{}, nil
+		})
+	return err
+}

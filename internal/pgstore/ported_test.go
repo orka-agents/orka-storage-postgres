@@ -19,6 +19,8 @@ var ported = []string{
 	`(results|plans|messages|message-budget|task-data-fences|task-job-authority|result-write-order|artifact-fence)(/|$)`,
 	`operation-receipts(/|$)`,
 	`(artifacts|artifact-write-order)(/|$)`,
+	// Sessions: records, transcripts, locks, chat turns and lease clocks.
+	`(sessions|session-locks|chat-turns|lease-clocks)(/|$)`,
 	// The write-catalog cases of the ported writes.
 	`(write-envelopes|missing-envelopes|maintenance|durability/restart)/` + portedWrites + `(/|$)`,
 }
@@ -26,15 +28,19 @@ var ported = []string{
 // portedWrites matches the contract write methods ported so far.
 const portedWrites = `(AdvanceWriteWatermark|SaveResult|DeleteResult|SavePromptResultReceipt|SavePlan|DeletePlan|` +
 	`SendMessage|ConsumeMessages|DeleteTaskMessages|DeleteParentMessages|RegisterTaskDataFence|ReleaseTaskDataFence|` +
-	`RevokeTaskJob|DeleteTaskJobRevocations|SaveArtifact|DeleteArtifacts)`
+	`RevokeTaskJob|DeleteTaskJobRevocations|SaveArtifact|DeleteArtifacts|` +
+	`CreateSession|DeleteSession|AcquireLock|ReleaseLock|IsLocked|AppendMessages|AppendMessagesWithLock|` +
+	`UpdateTokenCounts|UpdateTokenCountsWithLock|ReleaseLockWithTokenUsage|AcquireChatTurn|ReleaseChatTurn|` +
+	`CommitSessionTurn)`
 
 // waiting lists the cases of ported families that set up or check records
 // of a family not ported yet, with the family they wait for.
 var waiting = []string{
-	// Sessions.
-	`controller-ownership/a_write_delayed_past_an_advance_cannot_commit$`,
+	// Session soul.
+	`lease-clocks/lease_decisions_require_the_request_time$`,
+	// Execution events and memory consolidation runs: each operation's case
+	// checks that a refused operation left none behind.
 	`task-data-fences/every_fence-checking_method_refuses_a_stale_fence(/|$)`,
-	`operation-receipts/(resolution_refuses_what_it_cannot_settle|concurrent_callers_of_one_operation_see_one_change)$`,
 	// Connector custody.
 	`operation-receipts/removing_custody_answers_a_replay_of_its_sealed_result_with_a_conflict$`,
 }
