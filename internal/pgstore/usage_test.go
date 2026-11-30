@@ -129,9 +129,13 @@ func TestRegisterUsageTaskRunsAgainFromTheRequest(t *testing.T) {
 
 	// The other transaction holds the receipts, so the first attempt stops
 	// at its receipt after it has inserted the Task's row. The other
-	// transaction then inserts the same row; the two wait for each other,
-	// and the first attempt, waiting longest, is the deadlock victim.
+	// transaction then inserts the same row; the two wait for each other.
+	// The other transaction checks for a deadlock only after a minute, so
+	// the first attempt's check finds it and the first attempt is the
+	// victim, however the two sessions are scheduled.
 	other, err := datasetConn(t, store).Begin(t.Context())
+	require.NoError(t, err)
+	_, err = other.Exec(t.Context(), `SET LOCAL deadlock_timeout = '60s'`)
 	require.NoError(t, err)
 	_, err = other.Exec(t.Context(), `LOCK TABLE operation_receipts IN EXCLUSIVE MODE`)
 	require.NoError(t, err)
