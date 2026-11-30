@@ -66,6 +66,9 @@ func appendSessionMessages(
 			return err
 		}
 	}
+	if guard.cleanupPending {
+		return storagev1.ConflictErrorf("session %s/%s is being deleted", namespace, name)
+	}
 	inserted, err := insertSessionMessages(ctx, tx, namespace, name, messages, now)
 	if err != nil || inserted == 0 {
 		return err

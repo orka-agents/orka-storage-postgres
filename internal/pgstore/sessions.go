@@ -21,6 +21,9 @@ type sessionGuard struct {
 	chatTurnID          string
 	chatTurnExpiresAt   *time.Time
 	messageCount        int64
+	controlSessionUID   string
+	// cleanupPending reports a cleanup intent for the Session.
+	cleanupPending bool
 }
 
 // taskLockLive reports whether a Task holds the lock at now: a durable lock,
@@ -40,10 +43,12 @@ func lockSession(ctx context.Context, tx pgx.Tx, namespace, name string) (sessio
 	var guard sessionGuard
 	var taskExpiresAt, turnExpiresAt *string
 	err := tx.QueryRow(ctx, `SELECT session_type, active_task, active_task_uid, active_task_expires_at,
-			chat_turn_id, chat_turn_expires_at, message_count
-		FROM sessions WHERE namespace = $1 AND name = $2 FOR NO KEY UPDATE`, namespace, name).Scan(
+			chat_turn_id, chat_turn_expires_at, message_count, control_session_uid,
+			EXISTS (SELECT 1 FROM session_cleanup_intents AS intent
+				WHERE intent.namespace = session.namespace AND intent.session_name = session.name)
+		FROM sessions AS session WHERE namespace = $1 AND name = $2 FOR NO KEY UPDATE OF session`, namespace, name).Scan(
 		&guard.sessionType, &guard.activeTask, &guard.activeTaskUID, &taskExpiresAt,
-		&guard.chatTurnID, &turnExpiresAt, &guard.messageCount)
+		&guard.chatTurnID, &turnExpiresAt, &guard.messageCount, &guard.controlSessionUID, &guard.cleanupPending)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return sessionGuard{}, storagev1.ErrNotFound
 	}
@@ -82,6 +87,14 @@ func (s *Store) CreateSession(ctx context.Context, session *storagev1.SessionRec
 			updatedAt, err := encodeTime(session.UpdatedAt.UTC())
 			if err != nil {
 				return noResult{}, err
+			}
+			reserved, err := sessionNameReserved(ctx, tx, session.Namespace, session.Name)
+			if err != nil {
+				return noResult{}, err
+			}
+			if reserved {
+				return noResult{}, storagev1.ConflictErrorf("session %s/%s is being deleted or its Kubernetes identity was deleted",
+					session.Namespace, session.Name)
 			}
 			created, err := tx.Exec(ctx, `INSERT INTO sessions (namespace, name, session_type, active_task, active_task_uid,
 					message_count, input_tokens, output_tokens, cancelled, created_at, updated_at)
@@ -274,13 +287,18 @@ func (s *Store) DeleteSession(ctx context.Context, namespace, name string, now t
 			if err != nil && !errors.Is(err, storagev1.ErrNotFound) {
 				return noResult{}, err
 			}
-			if exists {
-				if guard.chatTurnLive(now) || guard.taskLockLive(now) {
-					return noResult{}, storagev1.ConflictErrorf("session %s/%s is locked or has an active chat turn", namespace, name)
-				}
-				if guard.sessionType == storagev1.SessionTypeGateway {
-					return noResult{}, storagev1.ErrGatewayOwnedSession
-				}
+			if exists && (guard.chatTurnLive(now) || guard.taskLockLive(now)) {
+				return noResult{}, storagev1.ConflictErrorf("session %s/%s is locked or has an active chat turn", namespace, name)
+			}
+			// A pending cleanup refuses the deletion even of a Session already
+			// gone: the cleanup completes it.
+			if pending, err := cleanupIntentExists(ctx, tx, namespace, name); err != nil {
+				return noResult{}, err
+			} else if pending {
+				return noResult{}, storagev1.ConflictErrorf("session %s/%s is being deleted", namespace, name)
+			}
+			if exists && guard.sessionType == storagev1.SessionTypeGateway {
+				return noResult{}, storagev1.ErrGatewayOwnedSession
 			}
 			if err := advanceTaskDataCleanup(ctx, tx, namespace); err != nil {
 				return noResult{}, err
@@ -308,6 +326,9 @@ func (s *Store) AcquireLock(ctx context.Context, namespace, name, taskName, task
 			guard, err := lockSession(ctx, tx, namespace, name)
 			if err != nil {
 				return noResult{}, err
+			}
+			if guard.cleanupPending {
+				return noResult{}, storagev1.ConflictErrorf("session %s/%s is being deleted", namespace, name)
 			}
 			owner := guard.activeTask == taskName && (guard.activeTaskUID == "" || guard.activeTaskUID == taskUID)
 			if (guard.taskLockLive(now) && !owner) || guard.chatTurnLive(now) {
@@ -386,12 +407,12 @@ func (s *Store) UpdateTokenCounts(ctx context.Context, namespace, name string, i
 	return err
 }
 
-// verifySessionOwner requires owner to hold the Session's lock at owner.Now.
-// An unlocked Session has no owner, so a write that names none is refused
-// too.
+// verifySessionOwner requires owner to hold the Session's lock at owner.Now
+// and the Session not to be pending cleanup. An unlocked Session has no
+// owner, so a write that names none is refused too.
 func verifySessionOwner(guard sessionGuard, owner storagev1.SessionOwnerWrite) error {
 	if guard.activeTask == "" || guard.activeTask != owner.OwnerName || guard.activeTaskUID != owner.OwnerUID ||
-		(guard.activeTaskExpiresAt != nil && !guard.activeTaskExpiresAt.After(owner.Now)) {
+		(guard.activeTaskExpiresAt != nil && !guard.activeTaskExpiresAt.After(owner.Now)) || guard.cleanupPending {
 		return storagev1.FencedErrorf("session %s/%s lock owner changed or expired", owner.Namespace, owner.Name)
 	}
 	return nil
@@ -433,7 +454,7 @@ func (s *Store) UpdateTokenCountsWithLock(
 
 // ReleaseLockWithTokenUsage implements storagev1.FencedSessionWriteStore: it
 // releases the owner's lock and adds the owner's token usage while that lock
-// is still live at owner.Now. A replay after the release matches no lock and
+// is still live at owner.Now and the Session is not pending cleanup. A replay after the release matches no lock and
 // counts nothing.
 func (s *Store) ReleaseLockWithTokenUsage(
 	ctx context.Context, owner storagev1.SessionOwnerWrite, inputTokens, outputTokens int,
@@ -456,7 +477,7 @@ func (s *Store) ReleaseLockWithTokenUsage(
 			// The lock's own usage counts only while the lock is live. The
 			// decision is this attempt's: a rerun decides again.
 			input, output := inputTokens, outputTokens
-			if guard.activeTaskExpiresAt != nil && !guard.activeTaskExpiresAt.After(owner.Now) {
+			if (guard.activeTaskExpiresAt != nil && !guard.activeTaskExpiresAt.After(owner.Now)) || guard.cleanupPending {
 				input, output = 0, 0
 			}
 			updatedAt, err := encodeTime(owner.Now.UTC())
@@ -473,4 +494,37 @@ func (s *Store) ReleaseLockWithTokenUsage(
 			return noResult{}, nil
 		})
 	return err
+}
+
+// cleanupIntentExists reports whether a cleanup intent is pending for the
+// Session.
+func cleanupIntentExists(ctx context.Context, tx pgx.Tx, namespace, name string) (bool, error) {
+	var pending bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM session_cleanup_intents
+		WHERE namespace = $1 AND session_name = $2)`, namespace, name).Scan(&pending); err != nil {
+		return false, fmt.Errorf("read the cleanup intent of session %s/%s: %w", namespace, name, err)
+	}
+	return pending, nil
+}
+
+// sessionNameReserved reports whether a new Session may not take a name: a
+// cleanup of the name is pending, or a completed cleanup reserves it. The
+// completion of a transcript-only cleanup other than a Gateway retention
+// cleanup does not reserve the name, and is removed so the name is reused.
+func sessionNameReserved(ctx context.Context, tx pgx.Tx, namespace, name string) (bool, error) {
+	pending, err := cleanupIntentExists(ctx, tx, namespace, name)
+	if err != nil || pending {
+		return pending, err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM session_cleanup_completions
+		WHERE namespace = $1 AND session_name = $2 AND session_uid = '' AND NOT starts_with(operation_id, $3)`,
+		namespace, name, gatewaySessionCleanupOperationPrefix); err != nil {
+		return false, fmt.Errorf("release the name of session %s/%s: %w", namespace, name, err)
+	}
+	var reserved bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM session_cleanup_completions
+		WHERE namespace = $1 AND session_name = $2)`, namespace, name).Scan(&reserved); err != nil {
+		return false, fmt.Errorf("read the cleanup completion of session %s/%s: %w", namespace, name, err)
+	}
+	return reserved, nil
 }
