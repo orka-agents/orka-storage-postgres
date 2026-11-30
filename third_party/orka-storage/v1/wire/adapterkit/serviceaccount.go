@@ -224,6 +224,34 @@ func (r *tokenReviewer) useRootCAs(roots *x509.CertPool) {
 	}
 }
 
+func (r *tokenReviewer) authenticateWithoutWaiting(header metadata.MD) (bool, error) {
+	token, err := presentedToken(header)
+	if err != nil {
+		r.metrics.tokenRefused(refusedUnauthenticated)
+		return true, err
+	}
+	key := sha256.Sum256([]byte(token))
+	r.mu.Lock()
+	hit := r.cachedLocked(key)
+	r.mu.Unlock()
+	if hit {
+		r.metrics.tokenCacheHit()
+	}
+	return hit, nil
+}
+
+func (r *tokenReviewer) cachedLocked(key [sha256.Size]byte) bool {
+	entry, ok := r.cache[key]
+	if !ok {
+		return false
+	}
+	if r.now().Before(entry.expires) {
+		return true
+	}
+	delete(r.cache, key)
+	return false
+}
+
 func (r *tokenReviewer) authenticate(ctx context.Context, header metadata.MD) error {
 	token, err := presentedToken(header)
 	if err != nil {
@@ -232,13 +260,10 @@ func (r *tokenReviewer) authenticate(ctx context.Context, header metadata.MD) er
 	}
 	key := sha256.Sum256([]byte(token))
 	r.mu.Lock()
-	if entry, ok := r.cache[key]; ok {
-		if r.now().Before(entry.expires) {
-			r.mu.Unlock()
-			r.metrics.tokenCacheHit()
-			return nil
-		}
-		delete(r.cache, key)
+	if r.cachedLocked(key) {
+		r.mu.Unlock()
+		r.metrics.tokenCacheHit()
+		return nil
 	}
 	review, ok := r.pending[key]
 	if !ok {
