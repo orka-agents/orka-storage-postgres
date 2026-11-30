@@ -198,6 +198,30 @@ func TestAppendRefusesTheIdentityAnchor(t *testing.T) {
 	}
 }
 
+// Message metadata that jsonb cannot parse, U+0000, or that JSON cannot
+// keep exactly, invalid UTF-8, is refused before it is stored. The Session
+// identity reads parse every message's metadata as jsonb, so one stored
+// value holding U+0000 would make them fail for the whole Session.
+func TestAppendRefusesMetadataItCannotKeep(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "tagged")
+	require.NoError(t, store.AcquireLock(writeContext(t, store, epoch, "AcquireLock"),
+		namespace, "tagged", "task-a", "uid-a", requestTime))
+	for _, metadata := range []map[string]string{
+		{"note": "bad\x00"}, {"bad\x00": "note"}, {"note": "bad\xff"}, {"bad\xff": "note"},
+	} {
+		err := store.AppendMessages(writeContext(t, store, epoch, "AppendMessages"), namespace, "tagged",
+			[]storagev1.SessionMessage{{ID: "m1", Role: "user", Content: "hello", Metadata: metadata}})
+		require.ErrorIs(t, err, storagev1.ErrValidation)
+	}
+	session, err := store.GetSession(t.Context(), namespace, "tagged")
+	require.NoError(t, err)
+	require.Empty(t, session.Messages)
+	_, err = store.ReadSessionSoul(t.Context(), namespace, "tagged", "task-a", "uid-a")
+	require.NoError(t, err)
+}
+
 // A rerun of ReleaseLockWithTokenUsage counts the tokens when the lock is
 // live on the rerun, even though the first attempt found it expired: one
 // attempt's decision does not leak into the next.
