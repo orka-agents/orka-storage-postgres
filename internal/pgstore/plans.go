@@ -22,24 +22,30 @@ func (s *Store) SavePlan(ctx context.Context, namespace, taskName string, plan *
 			if err := checkContextFence(ctx, tx, lockGuards); err != nil {
 				return noResult{}, err
 			}
-			stored, err := encodeTime(now)
-			if err != nil {
-				return noResult{}, err
-			}
-			if _, err := tx.Exec(ctx, `INSERT INTO plan_states (namespace, task_name, iteration, summary, progress_pct,
-					goal_complete, plan_document, created_at, updated_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
-				ON CONFLICT (namespace, task_name) DO UPDATE SET
-					iteration = EXCLUDED.iteration, summary = EXCLUDED.summary, progress_pct = EXCLUDED.progress_pct,
-					goal_complete = EXCLUDED.goal_complete, plan_document = EXCLUDED.plan_document,
-					updated_at = EXCLUDED.updated_at`,
-				namespace, taskName, state.Iteration, state.Summary, state.ProgressPct, state.GoalComplete,
-				state.PlanDocument, stored); err != nil {
-				return noResult{}, fmt.Errorf("save the plan: %w", err)
-			}
-			return noResult{}, nil
+			return noResult{}, upsertPlan(ctx, tx, namespace, taskName, state, now)
 		})
 	return err
+}
+
+// upsertPlan stores a Task's plan at now, keeping its creation time across
+// updates.
+func upsertPlan(ctx context.Context, tx pgx.Tx, namespace, taskName string, state storagev1.PlanState, now time.Time) error {
+	stored, err := encodeTime(now)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO plan_states (namespace, task_name, iteration, summary, progress_pct,
+			goal_complete, plan_document, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+		ON CONFLICT (namespace, task_name) DO UPDATE SET
+			iteration = EXCLUDED.iteration, summary = EXCLUDED.summary, progress_pct = EXCLUDED.progress_pct,
+			goal_complete = EXCLUDED.goal_complete, plan_document = EXCLUDED.plan_document,
+			updated_at = EXCLUDED.updated_at`,
+		namespace, taskName, state.Iteration, state.Summary, state.ProgressPct, state.GoalComplete,
+		state.PlanDocument, stored); err != nil {
+		return fmt.Errorf("save the plan: %w", err)
+	}
+	return nil
 }
 
 // GetPlan implements storagev1.PlanStore. It checks the Task data fence ctx

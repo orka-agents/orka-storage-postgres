@@ -21,6 +21,8 @@ var ported = []string{
 	`(artifacts|artifact-write-order)(/|$)`,
 	// Sessions: records, transcripts, locks, chat turns and lease clocks.
 	`(sessions|session-locks|chat-turns|lease-clocks)(/|$)`,
+	// Execution events, single and grouped.
+	`(execution-events|grouped-execution-events)(/|$)`,
 	// Usage accounting, and the usage cases of the cross-cutting families.
 	`usage(/|$)`,
 	`timestamps/usage_records$`,
@@ -35,17 +37,20 @@ const portedWrites = `(AdvanceWriteWatermark|SaveResult|DeleteResult|SavePromptR
 	`RevokeTaskJob|DeleteTaskJobRevocations|SaveArtifact|DeleteArtifacts|` +
 	`CreateSession|DeleteSession|AcquireLock|ReleaseLock|IsLocked|AppendMessages|AppendMessagesWithLock|` +
 	`UpdateTokenCounts|UpdateTokenCountsWithLock|ReleaseLockWithTokenUsage|AcquireChatTurn|ReleaseChatTurn|` +
-	`CommitSessionTurn|RegisterUsageWork|RegisterUsageTask|RecordUsage|LinkUsagePullRequest|RecordUsagePullRequest|` +
-	`PruneUsage)`
+	`CommitSessionTurn|AppendExecutionEvent|AppendExecutionEventIfAbsent|AppendExecutionEventWithPlanIfAbsent|` +
+	`AppendExecutionEventsIfAbsent|DeleteExecutionEvents|RegisterUsageWork|RegisterUsageTask|RecordUsage|` +
+	`LinkUsagePullRequest|RecordUsagePullRequest|PruneUsage)`
 
 // waiting lists the cases of ported families that set up or check records
 // of a family not ported yet, with the family they wait for.
 var waiting = []string{
 	// Session soul.
 	`lease-clocks/lease_decisions_require_the_request_time$`,
-	// Execution events and memory consolidation runs: each operation's case
-	// checks that a refused operation left none behind.
+	// Memory consolidation runs: each operation's case checks that a refused
+	// operation left none behind.
 	`task-data-fences/every_fence-checking_method_refuses_a_stale_fence(/|$)`,
+	// Usage: an event's carried usage observation is recorded with it.
+	`execution-events/carried_usage_commits_with_a_new_event_only$`,
 	// Connector custody.
 	`operation-receipts/removing_custody_answers_a_replay_of_its_sealed_result_with_a_conflict$`,
 }
