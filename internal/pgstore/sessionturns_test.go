@@ -3,6 +3,7 @@ package pgstore_test
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"strings"
 	"testing"
 	"time"
 
@@ -308,5 +309,86 @@ func TestASessionTurnTakesTheLongestKey(t *testing.T) {
 		turn, err := store.CreateSessionTurnRecord(writeContext(t, store, epoch, "CreateSessionTurnRecord"), request)
 		require.NoError(t, err)
 		require.Equal(t, request.Turn.Key, turn.Key)
+	}
+}
+
+// A turn is not created behind a pending cleanup plan, which it would leave
+// unable to complete.
+func TestATurnIsNotCreatedBehindACleanupPlan(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "doomed")
+	bindSession(t, store, epoch, "doomed")
+	prepareCleanup(t, store, epoch, cleanupIntent("doomed", turnKey("doomed").SessionUID))
+	_, err := store.CreateSessionTurnRecord(writeContext(t, store, epoch, "CreateSessionTurnRecord"), turnRequest(epoch, "doomed"))
+	require.ErrorIs(t, err, storagev1.ErrConflict)
+}
+
+// A new turn carries no projection, which only its finalization records.
+func TestANewTurnCarriesNoProjection(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "projected")
+	for _, change := range []func(*storagev1.SessionTurn){
+		func(turn *storagev1.SessionTurn) { turn.ProjectionID = "projection-1" },
+		func(turn *storagev1.SessionTurn) { turn.ProjectionKind = "TaskTerminalStatus" },
+		func(turn *storagev1.SessionTurn) { turn.ProjectionDigest = testDigest("projection") },
+		func(turn *storagev1.SessionTurn) { turn.ProjectionAvailableAt = requestTime },
+	} {
+		request := turnRequest(epoch, "projected")
+		change(&request.Turn)
+		_, err := store.CreateSessionTurnRecord(writeContext(t, store, epoch, "CreateSessionTurnRecord"), request)
+		require.ErrorIs(t, err, storagev1.ErrValidation)
+	}
+}
+
+// A finalization cannot append a message with the Session identity anchor's
+// reserved ID.
+func TestAFinalizationRefusesTheIdentityAnchorID(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "anchored")
+	createTurn(t, store, epoch, "anchored")
+	for _, change := range []func(*storagev1.SealedSessionTurnFinalization){
+		func(request *storagev1.SealedSessionTurnFinalization) { request.UserMessageID = "orka:soul-context" },
+		func(request *storagev1.SealedSessionTurnFinalization) {
+			request.TerminalMessageID = "orka:soul-context"
+		},
+	} {
+		request := finalization(epoch, "anchored", "anchor")
+		change(&request)
+		_, err := finalize(t, store, epoch, request)
+		require.ErrorIs(t, err, storagev1.ErrValidation)
+	}
+}
+
+// A repeated finalization returns the turn when it leaves its times to the
+// database clock, and when its publication receipt carries times that a
+// stored receipt no longer has in the same form.
+func TestARepeatedFinalizationMatchesItsStoredForm(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	for name, change := range map[string]func(*storagev1.SealedSessionTurnFinalization){
+		"database clock": func(request *storagev1.SealedSessionTurnFinalization) {
+			request.FinalizedAt, request.Projection.AvailableAt = time.Time{}, time.Time{}
+		},
+		"receipt times": func(request *storagev1.SealedSessionTurnFinalization) {
+			request.PublicationID = "publication-1"
+			request.PublicationReceipt = &storagev1.PublicationReceipt{PublicationID: "publication-1", Generation: 1,
+				Prepared: &storagev1.PreparedPublicationReceipt{PreparedAt: time.Now()}}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			session := strings.ReplaceAll(name, " ", "-")
+			createSession(t, store, epoch, session)
+			createTurn(t, store, epoch, session)
+			request := finalization(epoch, session, session)
+			change(&request)
+			first, err := finalize(t, store, epoch, request)
+			require.NoError(t, err)
+			again, err := finalize(t, store, epoch, request)
+			require.NoError(t, err)
+			require.Equal(t, first.ID, again.ID)
+		})
 	}
 }
