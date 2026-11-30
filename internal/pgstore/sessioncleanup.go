@@ -552,9 +552,10 @@ func (s *Store) PrepareSessionCleanup(
 // with the same operation succeeds.
 //
 // The SQLite engine also archives the Session's finalized turns as turn
-// cleanup receipts, deletes the turns, their outbox projections, the
-// Session's control record and native Session; the layers that add those
-// records add those steps. The Session's execution events leave its
+// cleanup receipts, deletes the turns, their outbox projections and the
+// Session's control record; the layers that add those records add those
+// steps. The Session's native state goes with it, and a name deleted with
+// native state stays reserved, as DeleteSession leaves it. The Session's execution events leave its
 // timeline, as DeleteSession detaches them.
 func (s *Store) CompleteSessionCleanup(ctx context.Context, request storagev1.CompleteSessionCleanupRequest) error {
 	_, err := writeOperation(ctx, s, "CompleteSessionCleanup", nil,
@@ -597,6 +598,9 @@ func (s *Store) CompleteSessionCleanup(ctx context.Context, request storagev1.Co
 				return noResult{}, err
 			}
 			if err := advanceTaskDataCleanup(ctx, tx, namespace); err != nil {
+				return noResult{}, err
+			}
+			if err := deleteNativeSession(ctx, tx, namespace, name); err != nil {
 				return noResult{}, err
 			}
 			if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE namespace = $1 AND name = $2`, namespace, name); err != nil {

@@ -52,10 +52,6 @@ var waiting = []string{
 	`task-data-fences/every_fence-checking_method_refuses_a_stale_fence(/|$)`,
 	// Usage: an event's carried usage observation is recorded with it.
 	`execution-events/carried_usage_commits_with_a_new_event_only$`,
-	// Session cleanup persistence (BindSessionCleanupIdentity): these cases
-	// bind a Session's canonical owner.
-	`sealed-native-sessions/(reads_only_for_the_canonical_owner_at_the_current_boundary|captures_advance_monotonically)$`,
-	`(write-envelopes|missing-envelopes|maintenance|durability/restart)/SaveSealedNativeSession(/|$)`,
 	// Connector custody.
 	`operation-receipts/removing_custody_answers_a_replay_of_its_sealed_result_with_a_conflict$`,
 }
