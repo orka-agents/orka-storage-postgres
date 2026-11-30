@@ -259,7 +259,8 @@ func saveSealedNativeSession(ctx context.Context, tx pgx.Tx, request storagev1.S
 	}
 	var priorDigest string
 	err = tx.QueryRow(ctx, `SELECT request_digest FROM native_session_operations
-		WHERE namespace = $1 AND session_name = $2 AND kind = $3 AND operation_id = $4`,
+		WHERE namespace = $1 AND session_name = $2 AND kind = $3
+			AND operation_key = sha256(convert_to($4, 'UTF8')) AND operation_id = $4`,
 		record.Namespace, record.SessionName, nativeOperationCapture, record.SourceOperationID).Scan(&priorDigest)
 	if err == nil {
 		if priorDigest == request.RequestDigest {
@@ -291,9 +292,9 @@ func saveSealedNativeSession(ctx context.Context, tx pgx.Tx, request storagev1.S
 		return err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO native_session_operations
-			(namespace, session_name, kind, operation_id, request_digest, receipt)
-		VALUES ($1, $2, $3, $4, $5, $6)`, record.Namespace, record.SessionName, nativeOperationCapture,
-		record.SourceOperationID, request.RequestDigest, []byte("{}")); err != nil {
+			(namespace, session_name, kind, operation_key, operation_id, request_digest, receipt)
+		VALUES ($1, $2, $3, sha256(convert_to($4, 'UTF8')), $4, $5, $6)`, record.Namespace, record.SessionName,
+		nativeOperationCapture, record.SourceOperationID, request.RequestDigest, []byte("{}")); err != nil {
 		return fmt.Errorf("record native capture %q: %w", record.SourceOperationID, err)
 	}
 	return nil
@@ -328,7 +329,8 @@ func (s *Store) StageSealedNativeSessionImport(
 			var digest string
 			var encoded []byte
 			err = tx.QueryRow(ctx, `SELECT request_digest, receipt FROM native_session_operations
-				WHERE namespace = $1 AND session_name = $2 AND kind = $3 AND operation_id = $4`,
+				WHERE namespace = $1 AND session_name = $2 AND kind = $3
+					AND operation_key = sha256(convert_to($4, 'UTF8')) AND operation_id = $4`,
 				record.Namespace, record.SessionName, nativeOperationImport, record.SourceOperationID).Scan(&digest, &encoded)
 			if err == nil {
 				if digest != receipt.RequestDigest {
@@ -366,9 +368,9 @@ func (s *Store) StageSealedNativeSessionImport(
 				return nil, fmt.Errorf("encode native import receipt %q: %w", record.SourceOperationID, err)
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO native_session_operations
-					(namespace, session_name, kind, operation_id, request_digest, receipt)
-				VALUES ($1, $2, $3, $4, $5, $6)`, record.Namespace, record.SessionName, nativeOperationImport,
-				record.SourceOperationID, receipt.RequestDigest, encoded); err != nil {
+					(namespace, session_name, kind, operation_key, operation_id, request_digest, receipt)
+				VALUES ($1, $2, $3, sha256(convert_to($4, 'UTF8')), $4, $5, $6)`, record.Namespace, record.SessionName,
+				nativeOperationImport, record.SourceOperationID, receipt.RequestDigest, encoded); err != nil {
 				return nil, fmt.Errorf("record native import %q: %w", record.SourceOperationID, err)
 			}
 			return &receipt, nil
