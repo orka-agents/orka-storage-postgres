@@ -303,6 +303,11 @@ func (s *Store) DeleteSession(ctx context.Context, namespace, name string, now t
 			if err := advanceTaskDataCleanup(ctx, tx, namespace); err != nil {
 				return noResult{}, err
 			}
+			// The Session's execution events stay with their Tasks' streams
+			// but leave its timeline, even when the Session is already gone.
+			if err := detachSessionExecutionEvents(ctx, tx, namespace, name); err != nil {
+				return noResult{}, err
+			}
 			if !exists {
 				return noResult{}, nil
 			}
