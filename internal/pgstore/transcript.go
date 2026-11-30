@@ -61,6 +61,9 @@ func appendSessionMessages(
 	if err != nil {
 		return err
 	}
+	if err := rejectLegacyNativeSession(ctx, tx, namespace, name); err != nil {
+		return err
+	}
 	if owner != nil {
 		if err := verifySessionOwner(guard, *owner); err != nil {
 			return err

@@ -10,7 +10,7 @@ import (
 
 // unimplementedMethods is how many contract methods the Store does not
 // implement yet.
-const unimplementedMethods = 231
+const unimplementedMethods = 220
 
 // ActivateSessionTurnProjection is not implemented yet.
 func (s *Store) ActivateSessionTurnProjection(context.Context, storagev1.ActivateSessionTurnProjectionRequest) (r0 *storagev1.OutboxProjection, err error) {
@@ -168,12 +168,6 @@ func (s *Store) ConsumeSealedConnectorConsent(context.Context, string, time.Time
 	return
 }
 
-// CountAgentExecutionSnapshotReferences is not implemented yet.
-func (s *Store) CountAgentExecutionSnapshotReferences(context.Context, storagev1.AgentExecutionSnapshotKey) (r0 storagev1.AgentExecutionSnapshotReferenceCounts, err error) {
-	err = unimplemented("CountAgentExecutionSnapshotReferences")
-	return
-}
-
 // CountImplementationJobs is not implemented yet.
 func (s *Store) CountImplementationJobs(context.Context, storagev1.ImplementationJobFilter) (r0 int, err error) {
 	err = unimplemented("CountImplementationJobs")
@@ -288,12 +282,6 @@ func (s *Store) CreateScanRun(context.Context, *storagev1.ScanRun) (err error) {
 	return
 }
 
-// CreateSealedAgentExecutionSnapshot is not implemented yet.
-func (s *Store) CreateSealedAgentExecutionSnapshot(context.Context, storagev1.SealedAgentExecutionSnapshot) (err error) {
-	err = unimplemented("CreateSealedAgentExecutionSnapshot")
-	return
-}
-
 // CreateSealedConnectorCompletion is not implemented yet.
 func (s *Store) CreateSealedConnectorCompletion(context.Context, storagev1.CreateSealedConnectorCompletionRequest) (err error) {
 	err = unimplemented("CreateSealedConnectorCompletion")
@@ -345,18 +333,6 @@ func (s *Store) DeleteAHPRecords(context.Context, string, string, string) (err e
 // DeleteAHPSession is not implemented yet.
 func (s *Store) DeleteAHPSession(context.Context, string, string) (err error) {
 	err = unimplemented("DeleteAHPSession")
-	return
-}
-
-// DeleteAgentExecutionSnapshot is not implemented yet.
-func (s *Store) DeleteAgentExecutionSnapshot(context.Context, storagev1.AgentExecutionSnapshotKey) (err error) {
-	err = unimplemented("DeleteAgentExecutionSnapshot")
-	return
-}
-
-// DeleteAgentExecutionSnapshots is not implemented yet.
-func (s *Store) DeleteAgentExecutionSnapshots(context.Context, string) (err error) {
-	err = unimplemented("DeleteAgentExecutionSnapshots")
 	return
 }
 
@@ -660,12 +636,6 @@ func (s *Store) GetScanTaskIngestion(context.Context, storagev1.ScanTaskIdentity
 	return
 }
 
-// GetSealedAgentExecutionSnapshot is not implemented yet.
-func (s *Store) GetSealedAgentExecutionSnapshot(context.Context, storagev1.AgentExecutionSnapshotKey) (r0 *storagev1.SealedAgentExecutionSnapshot, err error) {
-	err = unimplemented("GetSealedAgentExecutionSnapshot")
-	return
-}
-
 // GetSealedConnectorCompletion is not implemented yet.
 func (s *Store) GetSealedConnectorCompletion(context.Context, string) (r0 *storagev1.SealedConnectorCompletion, err error) {
 	err = unimplemented("GetSealedConnectorCompletion")
@@ -675,12 +645,6 @@ func (s *Store) GetSealedConnectorCompletion(context.Context, string) (r0 *stora
 // GetSealedConnectorCredential is not implemented yet.
 func (s *Store) GetSealedConnectorCredential(context.Context, string) (r0 *storagev1.SealedConnectorCredential, err error) {
 	err = unimplemented("GetSealedConnectorCredential")
-	return
-}
-
-// GetSealedNativeSession is not implemented yet.
-func (s *Store) GetSealedNativeSession(context.Context, string, string, string) (r0 *storagev1.SealedNativeSession, err error) {
-	err = unimplemented("GetSealedNativeSession")
 	return
 }
 
@@ -783,12 +747,6 @@ func (s *Store) ListActionRecords(context.Context, storagev1.ActionRecordFilter)
 // ListActiveScanRuns is not implemented yet.
 func (s *Store) ListActiveScanRuns(context.Context, string, string) (r0 []storagev1.ScanRun, err error) {
 	err = unimplemented("ListActiveScanRuns")
-	return
-}
-
-// ListAgentExecutionSnapshotMetadataBefore is not implemented yet.
-func (s *Store) ListAgentExecutionSnapshotMetadataBefore(context.Context, time.Time) (r0 []storagev1.AgentExecutionSnapshotMetadata, err error) {
-	err = unimplemented("ListAgentExecutionSnapshotMetadataBefore")
 	return
 }
 
@@ -930,12 +888,6 @@ func (s *Store) ListScanRunsPendingCancellation(context.Context, string, string)
 	return
 }
 
-// ListSealedAgentExecutionSnapshots is not implemented yet.
-func (s *Store) ListSealedAgentExecutionSnapshots(context.Context, string, int) (r0 *storagev1.SealedAgentExecutionSnapshotPage, err error) {
-	err = unimplemented("ListSealedAgentExecutionSnapshots")
-	return
-}
-
 // ListSealedConnectorCompletions is not implemented yet.
 func (s *Store) ListSealedConnectorCompletions(context.Context, string, int) (r0 *storagev1.SealedConnectorCompletionPage, err error) {
 	err = unimplemented("ListSealedConnectorCompletions")
@@ -951,12 +903,6 @@ func (s *Store) ListSealedConnectorConsents(context.Context, string, int) (r0 *s
 // ListSealedConnectorCredentials is not implemented yet.
 func (s *Store) ListSealedConnectorCredentials(context.Context, string, int) (r0 *storagev1.SealedConnectorCredentialPage, err error) {
 	err = unimplemented("ListSealedConnectorCredentials")
-	return
-}
-
-// ListSealedNativeSessions is not implemented yet.
-func (s *Store) ListSealedNativeSessions(context.Context, string, int) (r0 *storagev1.SealedNativeSessionPage, err error) {
-	err = unimplemented("ListSealedNativeSessions")
 	return
 }
 
@@ -1242,12 +1188,6 @@ func (s *Store) RevokeAuthSession(context.Context, string, time.Time) (err error
 	return
 }
 
-// SaveSealedNativeSession is not implemented yet.
-func (s *Store) SaveSealedNativeSession(context.Context, storagev1.SaveSealedNativeSessionRequest) (err error) {
-	err = unimplemented("SaveSealedNativeSession")
-	return
-}
-
 // SaveThreatModel is not implemented yet.
 func (s *Store) SaveThreatModel(context.Context, *storagev1.ThreatModel) (err error) {
 	err = unimplemented("SaveThreatModel")
@@ -1275,12 +1215,6 @@ func (s *Store) SetMemoryDisabled(context.Context, string, string, bool) (err er
 // ShredConnectorCredential is not implemented yet.
 func (s *Store) ShredConnectorCredential(context.Context, string, int64) (err error) {
 	err = unimplemented("ShredConnectorCredential")
-	return
-}
-
-// StageSealedNativeSessionImport is not implemented yet.
-func (s *Store) StageSealedNativeSessionImport(context.Context, storagev1.StageSealedNativeSessionImportRequest) (r0 *storagev1.NativeSessionImportReceipt, err error) {
-	err = unimplemented("StageSealedNativeSessionImport")
 	return
 }
 

@@ -46,6 +46,9 @@ func (s *Store) AcquireChatTurn(ctx context.Context, request storagev1.AcquireCh
 			if err != nil {
 				return false, err
 			}
+			if err := ensureNativeSessionNameAvailable(ctx, tx, session.Namespace, session.Name); err != nil {
+				return false, err
+			}
 			inserted, err := tx.Exec(ctx, `INSERT INTO sessions (namespace, name, session_type, cancelled, created_at, updated_at)
 				VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (namespace, name) DO NOTHING`,
 				session.Namespace, session.Name, session.SessionType, session.Cancelled, storedCreatedAt, storedNow)
@@ -56,6 +59,14 @@ func (s *Store) AcquireChatTurn(ctx context.Context, request storagev1.AcquireCh
 			guard, err := lockSession(ctx, tx, session.Namespace, session.Name)
 			if err != nil {
 				return false, err
+			}
+			native, err := hasNativeSession(ctx, tx, session.Namespace, session.Name)
+			if err != nil {
+				return false, err
+			}
+			if native {
+				return false, storagev1.ConflictErrorf("native Session %s/%s must continue through an agent Task",
+					session.Namespace, session.Name)
 			}
 			if guard.sessionType == storagev1.SessionTypeGateway {
 				return false, storagev1.ErrGatewayOwnedSession
