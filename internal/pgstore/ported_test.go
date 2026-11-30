@@ -21,6 +21,19 @@ var ported = []string{
 	`(artifacts|artifact-write-order)(/|$)`,
 	// Sessions: records, transcripts, locks, chat turns and lease clocks.
 	`(sessions|session-locks|chat-turns|lease-clocks)(/|$)`,
+	// Sealed records: execution snapshots and native Session state.
+	`(sealed-snapshots|sealed-native-sessions)(/|$)`,
+	// Session turns: turn records and their finalization.
+	`session-turn-records(/|$)`,
+	// Session control: soul, lineage and cleanup persistence.
+	`(session-soul|session-lineage|session-cleanup-persistence)(/|$)`,
+	// The Session cleanup protocols, which use only those families.
+	`protocols/P4_(Session_cleanup|transcript-only_Session_cleanup)$`,
+	// Execution events, single and grouped.
+	`(execution-events|grouped-execution-events)(/|$)`,
+	// Usage accounting, and the usage cases of the cross-cutting families.
+	`usage(/|$)`,
+	`timestamps/usage_records$`,
 	`concurrency/a_usage_observation_replayed_during_retention_is_recorded$`,
 	// Repository monitors: monitors, runs, items, work actions and the
 	// workflow records they own.
