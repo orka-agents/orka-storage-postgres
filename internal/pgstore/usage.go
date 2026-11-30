@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	storagev1 "github.com/orka-agents/orka/pkg/storage/v1"
@@ -18,6 +19,69 @@ import (
 // Usage records are kept as the JSON readers return, beside the columns
 // reports select by. A write normalizes a record's times to UTC before it
 // stores it, and a read normalizes them again.
+
+// marshalUsageRecord returns the JSON a usage record is stored as, after
+// checking that the JSON keeps every value exactly: each string, in the
+// record and in the records it holds, is valid UTF-8 without U+0000, and
+// each time is within years 0001 to 9999. JSON would replace invalid UTF-8
+// with U+FFFD, so an identical record written again would no longer equal
+// the stored one. Anything else is refused with ErrValidation.
+func marshalUsageRecord(what string, record any) ([]byte, error) {
+	if err := checkUsageValue(what, reflect.ValueOf(record)); err != nil {
+		return nil, err
+	}
+	return json.Marshal(record)
+}
+
+func checkUsageValue(path string, value reflect.Value) error {
+	switch {
+	case value.Type() == timeType:
+		if _, err := encodeTime(value.Interface().(time.Time)); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		return nil
+	case value.Kind() == reflect.String:
+		if s := value.String(); !utf8.ValidString(s) || strings.ContainsRune(s, 0) {
+			return storagev1.ValidationErrorf("%s is not valid UTF-8 without U+0000", path)
+		}
+		return nil
+	case value.Kind() == reflect.Pointer:
+		if value.IsNil() {
+			return nil
+		}
+		return checkUsageValue(path, value.Elem())
+	case value.Kind() == reflect.Struct:
+		for i := range value.NumField() {
+			field := value.Type().Field(i)
+			if !field.IsExported() {
+				continue
+			}
+			if err := checkUsageValue(path+"."+field.Name, value.Field(i)); err != nil {
+				return err
+			}
+		}
+		return nil
+	case value.Kind() == reflect.Slice || value.Kind() == reflect.Array:
+		for i := range value.Len() {
+			if err := checkUsageValue(fmt.Sprintf("%s[%d]", path, i), value.Index(i)); err != nil {
+				return err
+			}
+		}
+		return nil
+	case value.Kind() == reflect.Map:
+		for iter := value.MapRange(); iter.Next(); {
+			if err := checkUsageValue(path+" key", iter.Key()); err != nil {
+				return err
+			}
+			if err := checkUsageValue(path+" value", iter.Value()); err != nil {
+				return err
+			}
+		}
+		return nil
+	default:
+		return nil
+	}
+}
 
 // RegisterUsageWork implements storagev1.UsageStore. A work request is
 // registered once; registering it again changes nothing. A zero start time
@@ -41,7 +105,7 @@ func (s *Store) RegisterUsageWork(ctx context.Context, work storagev1.UsageWorkR
 			if err != nil {
 				return noResult{}, err
 			}
-			data, err := json.Marshal(work)
+			data, err := marshalUsageRecord("usage work", work)
 			if err != nil {
 				return noResult{}, err
 			}
@@ -138,7 +202,7 @@ func registerUsageTask(ctx context.Context, tx pgx.Tx, now time.Time, task stora
 			return err
 		}
 	}
-	data, err := json.Marshal(task)
+	data, err := marshalUsageRecord("usage task", task)
 	if err != nil {
 		return err
 	}
@@ -296,7 +360,7 @@ func recordUsageObservation(ctx context.Context, tx pgx.Tx, observation storagev
 	if err != nil {
 		return err
 	}
-	data, err := json.Marshal(observation)
+	data, err := marshalUsageRecord("usage observation", observation)
 	if err != nil {
 		return err
 	}
@@ -380,7 +444,7 @@ func linkUsagePullRequest(ctx context.Context, tx pgx.Tx, now time.Time, link st
 	if err != nil {
 		return err
 	}
-	data, err := json.Marshal(link)
+	data, err := marshalUsageRecord("usage PR link", link)
 	if err != nil {
 		return err
 	}
@@ -429,7 +493,7 @@ func (s *Store) RecordUsagePullRequest(ctx context.Context, pr storagev1.UsagePu
 			if _, err := encodeOptionalTime(pr.CreatedAt); err != nil {
 				return noResult{}, err
 			}
-			data, err := json.Marshal(pr)
+			data, err := marshalUsageRecord("usage PR observation", pr)
 			if err != nil {
 				return noResult{}, err
 			}

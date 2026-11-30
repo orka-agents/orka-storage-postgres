@@ -261,3 +261,85 @@ func TestConcurrentUsageTaskSnapshotsAllMerge(t *testing.T) {
 	require.Len(t, data.Tasks, 1)
 	require.Len(t, data.Tasks[0].PhaseHistory, snapshots)
 }
+
+// Every time a Task keeps, in any phase of its history, is within the
+// contract's years 0001 to 9999, or the snapshot is refused with
+// ErrValidation and nothing is stored.
+func TestRegisterUsageTaskRefusesPhaseTimesOutsideTheContractRange(t *testing.T) {
+	yearZero := time.Date(0, 6, 1, 0, 0, 0, 0, time.UTC)
+	yearTenThousand := time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+	earlier := usageTime.Add(-time.Hour)
+	for name, phase := range map[string]storagev1.UsageTaskPhase{
+		"an earlier phase observed in year 0":  {Phase: "Pending", ObservedAt: yearZero, RecordedAt: earlier},
+		"a phase recorded in year 0":           {Phase: "Pending", ObservedAt: earlier, RecordedAt: yearZero},
+		"a phase recorded in year 10000":       {Phase: "Pending", ObservedAt: earlier, RecordedAt: yearTenThousand},
+		"an earlier phase observed in year -1": {Phase: "Pending", ObservedAt: yearZero.AddDate(-1, 0, 0), RecordedAt: earlier},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := newDataset(t)
+			epoch := advance(t, store)
+			task := storagev1.UsageTask{Namespace: namespace, TaskUID: "uid-1", TaskName: taskName, Phase: "Running",
+				StartedAt: usageTime, PhaseObservedAt: usageTime, PhaseHistory: []storagev1.UsageTaskPhase{phase}}
+			err := store.RegisterUsageTask(writeContext(t, store, epoch, "RegisterUsageTask"), task)
+			require.ErrorIs(t, err, storagev1.ErrValidation)
+			data, err := store.LoadUsage(t.Context(), storagev1.UsageFilter{Namespaces: []string{namespace}})
+			require.NoError(t, err)
+			require.Empty(t, data.Tasks)
+		})
+	}
+}
+
+// A usage record whose strings JSON cannot keep exactly, invalid UTF-8 or
+// U+0000, is refused with ErrValidation before it is stored. JSON would
+// replace invalid bytes with U+FFFD, so an identical observation recorded
+// again would no longer equal the stored one.
+func TestUsageRecordsRefuseStringsTheyCannotKeep(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	work := storagev1.UsageWorkRequest{Namespace: namespace, MonitorName: "monitor", MonitorUID: "monitor-uid",
+		Repository: "org/repo", Kind: "issue", Number: 1, StartedAt: usageTime}
+	require.NoError(t, store.RegisterUsageWork(writeContext(t, store, epoch, "RegisterUsageWork"), work))
+	workID := storagev1.UsageWorkID(namespace, "monitor-uid", "org/repo", "issue", 1)
+	for _, bad := range []string{"bad\xff", "bad\x00"} {
+		writes := map[string]func() error{
+			"work": func() error {
+				w := work
+				w.Number, w.MonitorName = 2, bad
+				return store.RegisterUsageWork(writeContext(t, store, epoch, "RegisterUsageWork"), w)
+			},
+			"task": func() error {
+				return store.RegisterUsageTask(writeContext(t, store, epoch, "RegisterUsageTask"), storagev1.UsageTask{
+					Namespace: namespace, TaskUID: "uid-1", TaskName: taskName, Phase: "Running", Runtime: bad, StartedAt: usageTime})
+			},
+			"task requester": func() error {
+				return store.RegisterUsageTask(writeContext(t, store, epoch, "RegisterUsageTask"), storagev1.UsageTask{
+					Namespace: namespace, TaskUID: "uid-2", TaskName: taskName, Phase: "Running", StartedAt: usageTime,
+					Requester: &storagev1.UsageRequester{Issuer: "issuer", Subject: bad}})
+			},
+			"observation": func() error {
+				observation := usageObservation("observation-1")
+				observation.TaskName = bad
+				return store.RecordUsage(writeContext(t, store, epoch, "RecordUsage"), observation)
+			},
+			"link": func() error {
+				return store.LinkUsagePullRequest(writeContext(t, store, epoch, "LinkUsagePullRequest"), storagev1.UsagePRLink{
+					Namespace: namespace, WorkID: workID, Repository: "org/repo", Number: 7, Origin: storagev1.UsagePRAssisted,
+					EvidenceID: bad, LinkedAt: usageTime})
+			},
+			"pull request": func() error {
+				return store.RecordUsagePullRequest(writeContext(t, store, epoch, "RecordUsagePullRequest"),
+					storagev1.UsagePullRequest{Namespace: namespace, Repository: "org/repo", Number: 7, URL: bad, State: "open",
+						ObservedAt: usageTime})
+			},
+		}
+		for name, write := range writes {
+			require.ErrorIs(t, write(), storagev1.ErrValidation, "%s with %q", name, bad)
+		}
+	}
+	data, err := store.LoadUsage(t.Context(), storagev1.UsageFilter{Namespaces: []string{namespace}})
+	require.NoError(t, err)
+	require.Len(t, data.Works, 1, "only the valid work was stored")
+	require.Empty(t, data.Tasks)
+	require.Empty(t, data.Observations)
+	require.Empty(t, data.Links)
+}
