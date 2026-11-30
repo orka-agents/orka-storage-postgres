@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -119,23 +120,8 @@ func TestAnIncompleteAdapterDoesNotServe(t *testing.T) {
 // others return ErrIncompatible. Its startup log names those methods.
 func TestAnIncompleteBuildServesReady(t *testing.T) {
 	require.False(t, pgstore.Complete())
-	dsn := pgtest.DSN(t)
-	config, err := pgx.ParseConfig(dsn)
-	require.NoError(t, err)
-	dir := t.TempDir()
-	password := filepath.Join(dir, "password")
-	require.NoError(t, os.WriteFile(password, []byte(config.Password), 0o600))
-	certFile, keyFile := writeServingCertificate(t, dir)
-	tokens := filepath.Join(dir, "tokens")
-	require.NoError(t, os.Mkdir(tokens, 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(tokens, "token"), []byte("client-token\n"), 0o600))
 	probeAddress := freeAddress(t)
-	args := []string{
-		"--database-url", dsn, "--schema", pgtest.NewSchema(t, dsn), "--auth", "password",
-		"--password-file", password, "--password-host", config.Host, "--durability", "local-buffered",
-		"--allow-incomplete", "--address", freeAddress(t), "--probe-address", probeAddress,
-		"--tls-cert-file", certFile, "--tls-key-file", keyFile, "--bearer-token-dir", tokens,
-	}
+	args := append(serveArgs(t), "--probe-address", probeAddress, "--bearer-token-dir", bearerTokenDir(t))
 	probe := "http://" + probeAddress + "/readyz"
 
 	var logs lockedBuffer
@@ -180,6 +166,67 @@ func TestAnIncompleteBuildServesReady(t *testing.T) {
 		}
 	}
 	require.True(t, warned, "the startup log names the methods the build does not implement:\n%s", logs.String())
+}
+
+// Kubernetes ServiceAccount token authentication reaches adapterkit from
+// the two --sa-token flags, which go together and exclude a bearer token
+// directory. With both set outside a Pod, adapterkit accepts the
+// configuration and stops only where it looks for the Kubernetes API server.
+func TestServiceAccountTokenFlags(t *testing.T) {
+	t.Setenv("KUBERNETES_SERVICE_HOST", "")
+	t.Setenv("KUBERNETES_SERVICE_PORT", "")
+	base := append(serveArgs(t), "--probe-address", freeAddress(t))
+	audience := []string{"--sa-token-audience", "orka.ai/storage/postgres"}
+	account := []string{"--sa-token-allowed-service-account", "system:serviceaccount:orka:orka"}
+	for _, c := range []struct {
+		name string
+		args [][]string
+		want string
+	}{
+		{"both", [][]string{audience, account}, "configure ServiceAccount token review: the Kubernetes API server is unknown"},
+		{"audience only", [][]string{audience}, "requires at least one allowed ServiceAccount"},
+		{"account only", [][]string{account}, "requires at least one audience"},
+		{"with bearer tokens", [][]string{audience, account, {"--bearer-token-dir", bearerTokenDir(t)}}, "set only one"},
+		{"malformed account", [][]string{audience, {"--sa-token-allowed-service-account", "orka"}},
+			`allowed ServiceAccount "orka" is not of the form`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			args := slices.Concat(append([][]string{base}, c.args...)...)
+			// A configuration adapterkit accepted would serve until the
+			// context ends, and then return nil.
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			err := run(ctx, args, io.Discard, slog.New(slog.DiscardHandler))
+			require.ErrorContains(t, err, c.want)
+		})
+	}
+}
+
+// serveArgs returns the arguments that serve an incomplete build from a new
+// schema of the test database over TLS, without client authentication or a
+// probe address.
+func serveArgs(t *testing.T) []string {
+	t.Helper()
+	dsn := pgtest.DSN(t)
+	config, err := pgx.ParseConfig(dsn)
+	require.NoError(t, err)
+	dir := t.TempDir()
+	password := filepath.Join(dir, "password")
+	require.NoError(t, os.WriteFile(password, []byte(config.Password), 0o600))
+	certFile, keyFile := writeServingCertificate(t, dir)
+	return []string{
+		"--database-url", dsn, "--schema", pgtest.NewSchema(t, dsn), "--auth", "password",
+		"--password-file", password, "--password-host", config.Host, "--durability", "local-buffered",
+		"--allow-incomplete", "--address", freeAddress(t), "--tls-cert-file", certFile, "--tls-key-file", keyFile,
+	}
+}
+
+// bearerTokenDir returns a directory holding one client bearer token.
+func bearerTokenDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "token"), []byte("client-token\n"), 0o600))
+	return dir
 }
 
 // readyStatus returns the status /readyz answers, or 0 when it cannot be
