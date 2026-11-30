@@ -188,7 +188,7 @@ func deleteNativeSession(ctx context.Context, tx pgx.Tx, namespace, name string)
 		ON CONFLICT DO NOTHING`, namespace, name); err != nil {
 		return fmt.Errorf("reserve the native session name %s/%s: %w", namespace, name, err)
 	}
-	for _, table := range []string{"native_session_snapshots", "native_session_operations"} {
+	for _, table := range []string{"native_session_snapshots", "native_session_operations", "native_session_finalizations"} {
 		if _, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE namespace = $1 AND session_name = $2`,
 			namespace, name); err != nil {
 			return fmt.Errorf("delete the native state of session %s/%s: %w", namespace, name, err)
@@ -448,4 +448,71 @@ func (s *Store) ListSealedNativeSessions(ctx context.Context, cursor string, lim
 		return nil, err
 	}
 	return page, nil
+}
+
+// commitSealedNativeFinalization binds sealed native state to the messages
+// a turn finalization appended in this transaction: the record must cover
+// exactly that transcript boundary. It records the native digest the turn
+// bound. The caller holds the Session's row.
+func commitSealedNativeFinalization(
+	ctx context.Context, tx pgx.Tx, turnID string, request storagev1.SealedSessionTurnFinalization,
+) error {
+	native := request.NativeSession
+	if native == nil {
+		return nil
+	}
+	namespace, name, uid := request.Namespace, request.SessionName, request.Key.SessionUID
+	record := native.Record
+	if record.Namespace != namespace || record.SessionName != name {
+		return storagev1.ConflictErrorf("native capture does not match finalized Session ownership")
+	}
+	basis, err := nativeSessionOwner(ctx, tx, namespace, name, lockGuards)
+	if err != nil {
+		return err
+	}
+	if basis.owner != uid {
+		return storagev1.ConflictErrorf("native state of session %s/%s belongs to another owner", namespace, name)
+	}
+	if record.MessageCount != basis.messageCount || record.ThroughMessageID != basis.lastID {
+		return storagev1.ConflictErrorf("native session state does not cover the finalized transcript")
+	}
+	if native.Carried {
+		err = carrySealedNativeSession(ctx, tx, uid, native)
+	} else {
+		if record.SessionUID != uid {
+			return storagev1.ConflictErrorf("native capture does not match finalized Session ownership")
+		}
+		err = saveSealedNativeSession(ctx, tx, storagev1.SaveSealedNativeSessionRequest{Record: record, RequestDigest: native.RequestDigest})
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO native_session_finalizations (turn_id, namespace, session_name, capture_digest)
+		VALUES ($1, $2, $3, $4)`, turnID, namespace, name, request.NativeSessionDigest); err != nil {
+		return fmt.Errorf("record the native state of session turn %q: %w", turnID, err)
+	}
+	return nil
+}
+
+// carrySealedNativeSession replaces the stored checkpoint with the same
+// checkpoint at an advanced transcript boundary. The stored record must be
+// the one Orka opened, and its plain facts must carry over unchanged.
+func carrySealedNativeSession(ctx context.Context, tx pgx.Tx, uid string, native *storagev1.SealedNativeSessionFinalization) error {
+	record := native.Record
+	if err := record.Validate(); err != nil {
+		return err
+	}
+	prior, err := readSealedNativeSession(ctx, tx, record.Namespace, record.SessionName)
+	if err != nil {
+		return err
+	}
+	if prior.RecordDigest != native.ExpectedRecordDigest || (prior.SessionUID != "" && prior.SessionUID != uid) ||
+		prior.SessionUID != record.SessionUID || prior.DataDigest != record.DataDigest ||
+		prior.SourceOperationID != record.SourceOperationID || prior.RuntimeSessionGeneration != record.RuntimeSessionGeneration {
+		return storagev1.ConflictErrorf("carried native checkpoint does not match the stored checkpoint")
+	}
+	if record.MessageCount < prior.MessageCount {
+		return storagev1.ConflictErrorf("carried native checkpoint moves the transcript boundary back")
+	}
+	return writeSealedNativeSession(ctx, tx, record)
 }

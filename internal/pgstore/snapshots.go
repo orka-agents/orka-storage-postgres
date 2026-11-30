@@ -217,8 +217,9 @@ func (s *Store) ListAgentExecutionSnapshotMetadataBefore(
 }
 
 // CountAgentExecutionSnapshotReferences implements
-// storagev1.AgentExecutionSnapshotLifecycleStore, from one snapshot. Prompt
-// attempts and Session turns are counted by the layers that store them.
+// storagev1.AgentExecutionSnapshotLifecycleStore, from one snapshot. A
+// SessionTurn retains every snapshot of its Task UID. Prompt attempts are
+// counted by the layer that stores them.
 func (s *Store) CountAgentExecutionSnapshotReferences(
 	ctx context.Context, key storagev1.AgentExecutionSnapshotKey,
 ) (storagev1.AgentExecutionSnapshotReferenceCounts, error) {
@@ -227,7 +228,12 @@ func (s *Store) CountAgentExecutionSnapshotReferences(
 	}
 	var counts storagev1.AgentExecutionSnapshotReferenceCounts
 	err := s.read(ctx, "CountAgentExecutionSnapshotReferences", func(ctx context.Context, tx pgx.Tx) error {
-		counts = storagev1.AgentExecutionSnapshotReferenceCounts{}
+		var read storagev1.AgentExecutionSnapshotReferenceCounts
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM session_turns WHERE task_uid = $1`, key.TaskUID).
+			Scan(&read.SessionTurns); err != nil {
+			return fmt.Errorf("count agent execution snapshot references: %w", err)
+		}
+		counts = read
 		return nil
 	})
 	return counts, err

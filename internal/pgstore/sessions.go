@@ -284,12 +284,19 @@ func (s *Store) DeleteSession(ctx context.Context, namespace, name string, now t
 				if guard.sessionType == storagev1.SessionTypeGateway {
 					return noResult{}, storagev1.ErrGatewayOwnedSession
 				}
+				if err := requireSettledSessionTurns(ctx, tx, namespace, name); err != nil {
+					return noResult{}, err
+				}
 			}
 			if err := advanceTaskDataCleanup(ctx, tx, namespace); err != nil {
 				return noResult{}, err
 			}
 			if !exists {
 				return noResult{}, nil
+			}
+			if _, err := tx.Exec(ctx, `DELETE FROM session_turns WHERE namespace = $1 AND session_name = $2`,
+				namespace, name); err != nil {
+				return noResult{}, fmt.Errorf("delete the turns of session %s/%s: %w", namespace, name, err)
 			}
 			if err := deleteNativeSession(ctx, tx, namespace, name); err != nil {
 				return noResult{}, err
@@ -300,6 +307,27 @@ func (s *Store) DeleteSession(ctx context.Context, namespace, name string, now t
 			return noResult{}, nil
 		})
 	return err
+}
+
+// requireSettledSessionTurns refuses to delete a Session with an open
+// SessionTurn, which recovery still needs, or with a publication-backed
+// turn, whose continuation may still own a branch claim the Session's
+// deletion cannot release.
+func requireSettledSessionTurns(ctx context.Context, tx pgx.Tx, namespace, name string) error {
+	var open, published bool
+	if err := tx.QueryRow(ctx, `SELECT
+			EXISTS (SELECT 1 FROM session_turns WHERE namespace = $1 AND session_name = $2 AND state <> $3),
+			EXISTS (SELECT 1 FROM session_turns WHERE namespace = $1 AND session_name = $2 AND publication_id <> '')`,
+		namespace, name, string(storagev1.SessionTurnFinalized)).Scan(&open, &published); err != nil {
+		return fmt.Errorf("read the turns of session %s/%s: %w", namespace, name, err)
+	}
+	if open {
+		return storagev1.ConflictErrorf("session %s/%s has an open turn", namespace, name)
+	}
+	if published {
+		return storagev1.ConflictErrorf("session %s/%s has a publication-backed turn", namespace, name)
+	}
+	return nil
 }
 
 // AcquireLock implements storagev1.SessionStore. The lock's owner may take

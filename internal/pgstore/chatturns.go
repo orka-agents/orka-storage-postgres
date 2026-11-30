@@ -101,7 +101,8 @@ func (s *Store) ReleaseChatTurn(ctx context.Context, namespace, name, turnID str
 				deleted, err := tx.Exec(ctx, `DELETE FROM sessions
 					WHERE namespace = $1 AND name = $2 AND chat_turn_id = $3 AND session_type = $4 AND active_task = ''
 						AND message_count = 0 AND input_tokens = 0 AND output_tokens = 0
-						AND NOT EXISTS (SELECT 1 FROM session_messages WHERE namespace = $1 AND session_name = $2)`,
+						AND NOT EXISTS (SELECT 1 FROM session_messages WHERE namespace = $1 AND session_name = $2)
+						AND NOT EXISTS (SELECT 1 FROM session_turns WHERE namespace = $1 AND session_name = $2)`,
 					namespace, name, turnID, storagev1.SessionTypeChat)
 				if err != nil {
 					return noResult{}, fmt.Errorf("remove empty chat session %s/%s: %w", namespace, name, err)

@@ -23,6 +23,8 @@ var ported = []string{
 	`(sessions|session-locks|chat-turns|lease-clocks)(/|$)`,
 	// Sealed records: execution snapshots and native Session state.
 	`(sealed-snapshots|sealed-native-sessions)(/|$)`,
+	// Session turns: turn records and their finalization.
+	`session-turn-records(/|$)`,
 	// The write-catalog cases of the ported writes.
 	`(write-envelopes|missing-envelopes|maintenance|durability/restart)/` + portedWrites + `(/|$)`,
 }
@@ -34,7 +36,7 @@ const portedWrites = `(AdvanceWriteWatermark|SaveResult|DeleteResult|SavePromptR
 	`CreateSession|DeleteSession|AcquireLock|ReleaseLock|IsLocked|AppendMessages|AppendMessagesWithLock|` +
 	`UpdateTokenCounts|UpdateTokenCountsWithLock|ReleaseLockWithTokenUsage|AcquireChatTurn|ReleaseChatTurn|` +
 	`CommitSessionTurn|CreateSealedAgentExecutionSnapshot|DeleteAgentExecutionSnapshot|DeleteAgentExecutionSnapshots|` +
-	`SaveSealedNativeSession|StageSealedNativeSessionImport)`
+	`SaveSealedNativeSession|StageSealedNativeSessionImport|CreateSessionTurnRecord|CommitSealedSessionTurnFinalization)`
 
 // waiting lists the cases of ported families that set up or check records
 // of a family not ported yet, with the family they wait for.
@@ -48,6 +50,11 @@ var waiting = []string{
 	// bind a Session's canonical owner.
 	`sealed-native-sessions/(reads_only_for_the_canonical_owner_at_the_current_boundary|captures_advance_monotonically)$`,
 	`(write-envelopes|missing-envelopes|maintenance|durability/restart)/SaveSealedNativeSession(/|$)`,
+	`session-turn-records/`,
+	// Session cleanup persistence (BindSessionCleanupIdentity) and outbox
+	// persistence (GetOutboxProjection): these write cases bind the turn's
+	// Session owner and observe the turn's terminal projection.
+	`(write-envelopes|missing-envelopes|maintenance|durability/restart)/(CreateSessionTurnRecord|CommitSealedSessionTurnFinalization)(/|$)`,
 	// Connector custody.
 	`operation-receipts/removing_custody_answers_a_replay_of_its_sealed_result_with_a_conflict$`,
 }

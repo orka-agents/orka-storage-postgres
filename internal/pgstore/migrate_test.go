@@ -25,6 +25,7 @@ var releasedSchemaFiles = map[string]string{
 	"0002_task_data.sql":      "698a603c040d7ef0fc7f854dbd037ca4f2f2f0e87092a87f73a0d859bf543d92",
 	"0003_sessions.sql":       "306df5451c2634a91029e0ebe61a8f9fb77632258fd5db17ccee86a600f664fa",
 	"0004_sealed_records.sql": "d264ed878e0a4a9877cc7382ec8e296f5af49bc7abfcbc31e1efc166e0698f89",
+	"0005_session_turns.sql":  "1842f8f112713474fe36b301b7398d72ded2fa9a70d9395475f10b37f60ca1c2",
 }
 
 func TestReleasedSchemaFilesNeverChange(t *testing.T) {

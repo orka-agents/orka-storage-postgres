@@ -10,7 +10,7 @@ import (
 
 // unimplementedMethods is how many contract methods the Store does not
 // implement yet.
-const unimplementedMethods = 220
+const unimplementedMethods = 216
 
 // ActivateSessionTurnProjection is not implemented yet.
 func (s *Store) ActivateSessionTurnProjection(context.Context, storagev1.ActivateSessionTurnProjectionRequest) (r0 *storagev1.OutboxProjection, err error) {
@@ -117,12 +117,6 @@ func (s *Store) CommitScanTaskIngestion(context.Context, storagev1.ScanTaskInges
 // CommitSealedConnectorCompletion is not implemented yet.
 func (s *Store) CommitSealedConnectorCompletion(context.Context, storagev1.CommitSealedConnectorCompletionRequest) (r0 *storagev1.SealedConnectorCredential, err error) {
 	err = unimplemented("CommitSealedConnectorCompletion")
-	return
-}
-
-// CommitSealedSessionTurnFinalization is not implemented yet.
-func (s *Store) CommitSealedSessionTurnFinalization(context.Context, storagev1.SealedSessionTurnFinalization) (r0 *storagev1.SessionTurn, err error) {
-	err = unimplemented("CommitSealedSessionTurnFinalization")
 	return
 }
 
@@ -291,12 +285,6 @@ func (s *Store) CreateSealedConnectorCompletion(context.Context, storagev1.Creat
 // CreateSealedConnectorConsent is not implemented yet.
 func (s *Store) CreateSealedConnectorConsent(context.Context, storagev1.CreateSealedConnectorConsentRequest) (err error) {
 	err = unimplemented("CreateSealedConnectorConsent")
-	return
-}
-
-// CreateSessionTurnRecord is not implemented yet.
-func (s *Store) CreateSessionTurnRecord(context.Context, storagev1.CreateSessionTurnRecordRequest) (r0 *storagev1.SessionTurn, err error) {
-	err = unimplemented("CreateSessionTurnRecord")
 	return
 }
 
@@ -669,12 +657,6 @@ func (s *Store) GetSessionCleanupIntent(context.Context, string, string) (r0 *st
 // GetSessionLineage is not implemented yet.
 func (s *Store) GetSessionLineage(context.Context, string, string) (r0 *storagev1.SessionLineage, err error) {
 	err = unimplemented("GetSessionLineage")
-	return
-}
-
-// GetSessionTurn is not implemented yet.
-func (s *Store) GetSessionTurn(context.Context, string) (r0 *storagev1.SessionTurn, err error) {
-	err = unimplemented("GetSessionTurn")
 	return
 }
 
@@ -1071,12 +1053,6 @@ func (s *Store) ReadConnectorCustody(context.Context, string) (r0 *storagev1.Con
 // ReadSessionSoul is not implemented yet.
 func (s *Store) ReadSessionSoul(context.Context, string, string, string, string) (r0 storagev1.SessionSoulState, err error) {
 	err = unimplemented("ReadSessionSoul")
-	return
-}
-
-// ReadSessionTurnFinalizationBasis is not implemented yet.
-func (s *Store) ReadSessionTurnFinalizationBasis(context.Context, string, string, string) (r0 *storagev1.SessionTurnFinalizationBasis, err error) {
-	err = unimplemented("ReadSessionTurnFinalizationBasis")
 	return
 }
 
