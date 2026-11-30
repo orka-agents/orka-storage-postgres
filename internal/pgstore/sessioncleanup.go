@@ -562,8 +562,8 @@ func (s *Store) PrepareSessionCleanup(
 // cleanup receipts, deletes the turns, their outbox projections and the
 // Session's control record; the layers that add those records add those
 // steps. The Session's native state goes with it, and a name deleted with
-// native state stays reserved, as DeleteSession leaves it. The Session's execution events leave its
-// timeline, as DeleteSession detaches them.
+// native state stays reserved, as DeleteSession leaves it. The Session's
+// execution events leave its timeline, as DeleteSession detaches them.
 func (s *Store) CompleteSessionCleanup(ctx context.Context, request storagev1.CompleteSessionCleanupRequest) error {
 	_, err := writeOperation(ctx, s, "CompleteSessionCleanup", nil,
 		func(ctx context.Context, tx pgx.Tx, now time.Time) (noResult, error) {
