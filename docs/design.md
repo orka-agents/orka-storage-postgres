@@ -101,9 +101,11 @@ docs/                        this note and operator documentation
 - `Describe` reports the pinned module's `storagev1.ContractRevision`. Until
   every family passes the suite, the process refuses to serve unless started
   with `--allow-incomplete`, and every method not yet ported returns
-  `ErrIncompatible` naming the method. An incomplete build that serves also
-  fails `HealthCheck` with `ErrIncompatible`, so its readiness probe stays
-  down and it can never be mistaken for a working provider.
+  `ErrIncompatible` naming the method. An incomplete build that serves logs
+  those methods at startup. Its `HealthCheck` judges the dataset as a
+  complete build's does, so it reports ready once the dataset is ready: a
+  client can call the methods the build implements, and any other call fails
+  as incompatible without committing anything.
 
 ## 3. Schema and types
 
