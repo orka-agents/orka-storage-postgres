@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/orka-agents/orka-storage-postgres/internal/pgstore"
+	"github.com/orka-agents/orka-storage-postgres/internal/pgtest"
 )
 
 // executionEvent is an event of stream's Task stream in session, if any.
@@ -272,6 +273,17 @@ func TestCarriedUsageIsRefusedUntilServed(t *testing.T) {
 	latest, err := store.GetLatestExecutionEventSeq(t.Context(), namespace, storagev1.ExecutionEventStreamTypeTask, "stream-a")
 	require.NoError(t, err)
 	require.Zero(t, latest)
+}
+
+// A read of no stream heads still answers only from a dataset the adapter
+// can serve: a dataset at an earlier schema version refuses it.
+func TestLatestSequencesOfNoStreamsCheckTheDataset(t *testing.T) {
+	dsn := pgtest.DSN(t)
+	schema := pgtest.NewSchema(t, dsn)
+	require.NoError(t, pgstore.MigrateToVersionForTest(t.Context(), pgtest.Conn(t, dsn), schema, pgstore.SchemaVersion()-1))
+	store := openStore(t, datasetLocation{dsn: dsn, schema: schema})
+	_, err := store.GetLatestExecutionEventSeqs(t.Context(), namespace, storagev1.ExecutionEventStreamTypeTask, nil)
+	require.ErrorIs(t, err, storagev1.ErrIncompatible)
 }
 
 // Stream heads are read in batches, every requested stream answered once by

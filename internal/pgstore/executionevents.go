@@ -458,9 +458,6 @@ func (s *Store) GetLatestExecutionEventSeqs(
 		}
 	}
 	sequences := make(map[string]int64, len(requested))
-	if len(requested) == 0 {
-		return sequences, nil
-	}
 	err := s.read(ctx, "GetLatestExecutionEventSeqs", func(ctx context.Context, tx pgx.Tx) error {
 		for _, streamID := range requested {
 			sequences[streamID] = 0
