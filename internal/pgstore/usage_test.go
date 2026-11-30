@@ -495,3 +495,39 @@ func TestPruneUsageWaitsForWritesBeforeItsSnapshot(t *testing.T) {
 	require.Len(t, data.Observations, 1)
 	require.Equal(t, "live", data.Observations[0].ID)
 }
+
+// A prune also waits for a transaction that only reads usage, and holds new
+// ones off until it commits. A replay of a recorded observation reads the
+// observation a prune deletes and then commits its operation receipt; had it
+// committed while the prune ran, the prune would be refused, and a steady
+// stream of replays could refuse every attempt.
+func TestPruneUsageWaitsForReadersBeforeItsSnapshot(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	recordUsage(t, store, epoch, usageObservation("expired"))
+
+	replay, err := datasetConn(t, store).BeginTx(t.Context(), pgx.TxOptions{IsoLevel: pgx.Serializable})
+	require.NoError(t, err)
+	defer func() { _ = replay.Rollback(context.WithoutCancel(t.Context())) }()
+	var recorded string
+	require.NoError(t, replay.QueryRow(t.Context(), `SELECT data FROM usage_observations WHERE namespace = $1 AND id = 'expired'`,
+		namespace).Scan(&recorded))
+
+	retries := store.Retries()
+	pruned := inBackground(func() error {
+		return store.PruneUsage(writeContext(t, store, epoch, "PruneUsage"), usageTime.Add(time.Hour))
+	})
+	waitUntilBlockedOrDone(t, store, "LOCK TABLE", func() bool { return len(pruned) > 0 })
+	require.Empty(t, pruned, "the prune waits for the reader in progress")
+	_, err = replay.Exec(t.Context(), `INSERT INTO operation_receipts (operation_id, method, request_digest, state, issued_at, recorded_at)
+		VALUES ('op-replay', 'RecordUsage', '', 'committed', '2030-01-02T03:04:05.000000000Z', '2030-01-02T03:04:05.000000000Z')`)
+	require.NoError(t, err)
+	require.NoError(t, replay.Commit(t.Context()))
+	require.NoError(t, <-pruned)
+	require.Equal(t, retries, store.Retries(), "the prune ran once")
+
+	data, err := store.LoadUsage(t.Context(), storagev1.UsageFilter{Namespaces: []string{namespace},
+		AsOf: usageTime.Add(3 * time.Hour)})
+	require.NoError(t, err)
+	require.Empty(t, data.Observations)
+}
