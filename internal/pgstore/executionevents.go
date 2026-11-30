@@ -646,4 +646,3 @@ func encodeTruncation(truncation *storagev1.ExecutionEventTruncation) (*string, 
 	encoded := string(data)
 	return &encoded, nil
 }
-
