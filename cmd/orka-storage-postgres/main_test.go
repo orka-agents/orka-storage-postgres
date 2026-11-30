@@ -1,21 +1,35 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
 	"log/slog"
+	"math/big"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
-	storagev1 "github.com/orka-agents/orka/pkg/storage/v1"
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
 	"github.com/orka-agents/orka-storage-postgres/internal/pgstore"
+	"github.com/orka-agents/orka-storage-postgres/internal/pgtest"
 )
 
 // refusingCredential fails every token request, so no test signs in with
@@ -100,14 +114,136 @@ func TestAnIncompleteAdapterDoesNotServe(t *testing.T) {
 	}
 }
 
-// An incomplete build served with --allow-incomplete fails its health check,
-// so its readiness probe stays down and no client takes it for a working
-// provider.
-func TestAnIncompleteBuildIsNeverHealthy(t *testing.T) {
+// An incomplete build served with --allow-incomplete reports ready once its
+// dataset is ready, so clients can call the methods it implements; the
+// others return ErrIncompatible. Its startup log names those methods.
+func TestAnIncompleteBuildServesReady(t *testing.T) {
 	require.False(t, pgstore.Complete())
-	served := servedStore(nil)
-	require.ErrorIs(t, served.HealthCheck(t.Context()), storagev1.ErrIncompatible)
-	require.ErrorContains(t, served.HealthCheck(t.Context()), "only in part")
+	dsn := pgtest.DSN(t)
+	config, err := pgx.ParseConfig(dsn)
+	require.NoError(t, err)
+	dir := t.TempDir()
+	password := filepath.Join(dir, "password")
+	require.NoError(t, os.WriteFile(password, []byte(config.Password), 0o600))
+	certFile, keyFile := writeServingCertificate(t, dir)
+	tokens := filepath.Join(dir, "tokens")
+	require.NoError(t, os.Mkdir(tokens, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(tokens, "token"), []byte("client-token\n"), 0o600))
+	probeAddress := freeAddress(t)
+	args := []string{
+		"--database-url", dsn, "--schema", pgtest.NewSchema(t, dsn), "--auth", "password",
+		"--password-file", password, "--password-host", config.Host, "--durability", "local-buffered",
+		"--allow-incomplete", "--address", freeAddress(t), "--probe-address", probeAddress,
+		"--tls-cert-file", certFile, "--tls-key-file", keyFile, "--bearer-token-dir", tokens,
+	}
+	probe := "http://" + probeAddress + "/readyz"
+
+	var logs lockedBuffer
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, args, io.Discard, slog.New(slog.NewJSONHandler(&logs, nil))) }()
+
+	client := &http.Client{Timeout: time.Second}
+	deadline := time.Now().Add(30 * time.Second)
+	for status := 0; status != http.StatusOK; status = readyStatus(client, probe) {
+		select {
+		case err := <-done:
+			t.Fatalf("the adapter stopped before it was ready: %v\n%s", err, logs.String())
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the adapter never reported ready; /readyz answered %d\n%s", status, logs.String())
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(time.Minute):
+		t.Fatal("the adapter did not stop")
+	}
+
+	var warned bool
+	for line := range strings.Lines(logs.String()) {
+		var record struct {
+			Msg     string
+			Missing int
+			Methods []string
+		}
+		require.NoError(t, json.Unmarshal([]byte(line), &record))
+		if strings.HasPrefix(record.Msg, "serving an incomplete build") {
+			warned = true
+			require.Equal(t, pgstore.UnimplementedMethods(), record.Methods)
+			require.Equal(t, len(record.Methods), record.Missing)
+		}
+	}
+	require.True(t, warned, "the startup log names the methods the build does not implement:\n%s", logs.String())
+}
+
+// readyStatus returns the status /readyz answers, or 0 when it cannot be
+// reached.
+func readyStatus(client *http.Client, url string) int {
+	response, err := client.Get(url)
+	if err != nil {
+		return 0
+	}
+	_ = response.Body.Close()
+	return response.StatusCode
+}
+
+// freeAddress returns a loopback address with a port nothing listens on.
+func freeAddress(t *testing.T) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	address := listener.Addr().String()
+	require.NoError(t, listener.Close())
+	return address
+}
+
+// writeServingCertificate writes a self-signed serving certificate for
+// 127.0.0.1 and its key to dir.
+func writeServingCertificate(t *testing.T, dir string) (certFile, keyFile string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "orka-storage-postgres test"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		IPAddresses:  []net.IP{net.IPv4(127, 0, 0, 1)},
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	require.NoError(t, err)
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	require.NoError(t, err)
+	certFile, keyFile = filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key")
+	require.NoError(t, os.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600))
+	require.NoError(t, os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), 0o600))
+	return certFile, keyFile
+}
+
+// lockedBuffer is a log destination the adapter writes while the test reads.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 // Under Entra sign-in, a password from the connection string's environment
