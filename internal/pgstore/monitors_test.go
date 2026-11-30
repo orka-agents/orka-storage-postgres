@@ -247,3 +247,37 @@ func TestRunPagesWithOneStartTime(t *testing.T) {
 	_, _, err := store.ListMonitorRuns(t.Context(), storagev1.MonitorRunFilter{Namespace: namespace, Limit: 1000})
 	require.NoError(t, err)
 }
+
+// Items that share an update time page by key, then by monitor and kind, so
+// offset pages over ties return every item exactly once and in one order.
+func TestItemPagesWithOneUpdateTime(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	for _, item := range []struct{ monitor, kind, key string }{
+		{"monitor-b", "pull_request", "7"}, {"monitor-b", "issue", "7"}, {"monitor-a", "issue", "8"},
+		{"monitor-a", "pull_request", "7"}, {"monitor-a", "issue", "7"},
+	} {
+		require.NoError(t, store.UpsertMonitorItem(writeContext(t, store, epoch, "UpsertMonitorItem"),
+			&storagev1.MonitorItem{MonitorNamespace: namespace, MonitorName: item.monitor, Kind: item.kind, ItemKey: item.key}))
+	}
+	_, err := datasetConn(t, store).Exec(t.Context(),
+		`UPDATE monitor_items SET updated_at = (SELECT min(updated_at) FROM monitor_items)`)
+	require.NoError(t, err)
+	var order []string
+	cursor := ""
+	for {
+		items, next, err := store.ListMonitorItems(t.Context(), storagev1.MonitorItemFilter{Namespace: namespace, Limit: 1,
+			Cursor: cursor})
+		require.NoError(t, err)
+		for _, item := range items {
+			order = append(order, item.ItemKey+" "+item.MonitorName+" "+item.Kind)
+		}
+		if next == "" {
+			break
+		}
+		cursor = next
+	}
+	require.Equal(t, []string{
+		"7 monitor-a issue", "7 monitor-a pull_request", "7 monitor-b issue", "7 monitor-b pull_request", "8 monitor-a issue",
+	}, order)
+}
