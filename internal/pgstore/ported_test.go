@@ -21,6 +21,10 @@ var ported = []string{
 	`(artifacts|artifact-write-order)(/|$)`,
 	// Sessions: records, transcripts, locks, chat turns and lease clocks.
 	`(sessions|session-locks|chat-turns|lease-clocks)(/|$)`,
+	// Session control: soul, lineage and cleanup persistence.
+	`(session-soul|session-lineage|session-cleanup-persistence)(/|$)`,
+	// The Session cleanup protocols, which use only those families.
+	`protocols/P4_(Session_cleanup|transcript-only_Session_cleanup)$`,
 	// Execution events, single and grouped.
 	`(execution-events|grouped-execution-events)(/|$)`,
 	// Usage accounting, and the usage cases of the cross-cutting families.
@@ -37,15 +41,14 @@ const portedWrites = `(AdvanceWriteWatermark|SaveResult|DeleteResult|SavePromptR
 	`RevokeTaskJob|DeleteTaskJobRevocations|SaveArtifact|DeleteArtifacts|` +
 	`CreateSession|DeleteSession|AcquireLock|ReleaseLock|IsLocked|AppendMessages|AppendMessagesWithLock|` +
 	`UpdateTokenCounts|UpdateTokenCountsWithLock|ReleaseLockWithTokenUsage|AcquireChatTurn|ReleaseChatTurn|` +
-	`CommitSessionTurn|AppendExecutionEvent|AppendExecutionEventIfAbsent|AppendExecutionEventWithPlanIfAbsent|` +
+	`CommitSessionTurn|EnsureSessionSoulWithLock|ProjectSessionLineage|BindSessionCleanupIdentity|PrepareSessionCleanup|` +
+	`CompleteSessionCleanup|AppendExecutionEvent|AppendExecutionEventIfAbsent|AppendExecutionEventWithPlanIfAbsent|` +
 	`AppendExecutionEventsIfAbsent|DeleteExecutionEvents|RegisterUsageWork|RegisterUsageTask|RecordUsage|` +
 	`LinkUsagePullRequest|RecordUsagePullRequest|PruneUsage)`
 
 // waiting lists the cases of ported families that set up or check records
 // of a family not ported yet, with the family they wait for.
 var waiting = []string{
-	// Session soul.
-	`lease-clocks/lease_decisions_require_the_request_time$`,
 	// Memory consolidation runs: each operation's case checks that a refused
 	// operation left none behind.
 	`task-data-fences/every_fence-checking_method_refuses_a_stale_fence(/|$)`,
