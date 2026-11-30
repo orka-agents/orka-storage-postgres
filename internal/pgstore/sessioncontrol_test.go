@@ -342,3 +342,96 @@ func TestASessionUIDHasOneLineage(t *testing.T) {
 	_, err = store.ProjectSessionLineage(writeContext(t, store, epoch, "ProjectSessionLineage"), lineage("second"))
 	require.ErrorIs(t, err, storagev1.ErrConflict)
 }
+
+// The hidden identity anchor is no transcript message, so it is no cutoff:
+// loading through it finds no message rather than the whole transcript.
+func TestTheSoulAnchorIsNoTranscriptCutoff(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "pinned")
+	require.NoError(t, store.AcquireLock(writeContext(t, store, epoch, "AcquireLock"), namespace, "pinned", "task-a", "uid-a", requestTime))
+	owner := storagev1.SessionOwnerWrite{Namespace: namespace, Name: "pinned", OwnerName: "task-a", OwnerUID: "uid-a", Now: requestTime}
+	require.NoError(t, store.EnsureSessionSoulWithLock(writeContext(t, store, epoch, "EnsureSessionSoulWithLock"), owner, ""))
+	require.NoError(t, store.AppendMessagesWithLock(writeContext(t, store, epoch, "AppendMessagesWithLock"), owner,
+		[]storagev1.SessionMessage{{ID: "m1", Role: "user", Content: "hello"}, {ID: "m2", Role: "assistant", Content: "hi"}}))
+
+	_, err := store.LoadTranscriptThrough(t.Context(), namespace, "pinned", "orka:soul-context", 0)
+	require.ErrorIs(t, err, storagev1.ErrNotFound)
+	through, err := store.LoadTranscriptThrough(t.Context(), namespace, "pinned", "m1", 0)
+	require.NoError(t, err)
+	require.Len(t, through, 1)
+}
+
+// A completed cleanup is not prepared again, so a second completion cannot
+// repeat its effects: the tombstone and the cleanup generation stay as the
+// first completion left them.
+func TestACompletedCleanupIsNotPreparedAgain(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "bound")
+	require.NoError(t, store.BindSessionCleanupIdentity(writeContext(t, store, epoch, "BindSessionCleanupIdentity"),
+		namespace, "bound", "uid-bound"))
+	intent := cleanupIntent("bound", "uid-bound")
+	prepareCleanup(t, store, epoch, intent)
+	require.NoError(t, completeCleanup(t, store, epoch, intent))
+	completed, err := store.GetSessionCleanupCompletion(t.Context(), namespace, "bound")
+	require.NoError(t, err)
+	fence, _, err := store.ResolveTaskDataFence(t.Context(), namespace, "")
+	require.NoError(t, err)
+
+	_, err = store.PrepareSessionCleanup(writeContext(t, store, epoch, "PrepareSessionCleanup"), intent)
+	require.ErrorIs(t, err, storagev1.ErrConflict)
+	pending, err := store.HasSessionCleanupIntent(t.Context(), namespace, "bound")
+	require.NoError(t, err)
+	require.False(t, pending)
+	require.NoError(t, completeCleanup(t, store, epoch, intent), "the completion is still answered as done")
+	again, err := store.GetSessionCleanupCompletion(t.Context(), namespace, "bound")
+	require.NoError(t, err)
+	require.True(t, completed.CompletedAt.Equal(again.CompletedAt))
+	require.NoError(t, store.CheckTaskDataFence(t.Context(), fence))
+}
+
+// A transcript-only Session whose name was reused after its cleanup is
+// cleaned up again under a new operation.
+func TestAReusedNameIsCleanedUpAgain(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "reused")
+	first := cleanupIntent("reused", "")
+	prepareCleanup(t, store, epoch, first)
+	require.NoError(t, completeCleanup(t, store, epoch, first))
+	createSession(t, store, epoch, "reused")
+	second := cleanupIntent("reused", "")
+	second.OperationID, second.OperationDigest = "delete-reused-again", storagev1.CanonicalBytesDigest([]byte("delete-reused-again"))
+	prepareCleanup(t, store, epoch, second)
+	require.NoError(t, completeCleanup(t, store, epoch, second))
+	completion, err := store.GetSessionCleanupCompletion(t.Context(), namespace, "reused")
+	require.NoError(t, err)
+	require.Equal(t, second.OperationID, completion.OperationID)
+}
+
+// Completing a cleanup takes the Session's execution events out of its
+// timeline, keeping them in their streams, and resets its sequence, as
+// DeleteSession does.
+func TestCompletingACleanupDetachesExecutionEvents(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "session-1")
+	appendEvent(t, store, epoch, executionEvent("stream-a", "session-1"))
+	appendEvent(t, store, epoch, executionEvent("stream-a", "session-2"))
+	intent := cleanupIntent("session-1", "")
+	prepareCleanup(t, store, epoch, intent)
+	require.NoError(t, completeCleanup(t, store, epoch, intent))
+
+	listed, latest, err := store.ListSessionExecutionEvents(t.Context(),
+		storagev1.SessionExecutionEventFilter{Namespace: namespace, SessionName: "session-1"})
+	require.NoError(t, err)
+	require.Zero(t, latest)
+	require.Empty(t, listed)
+	stream, err := store.ListExecutionEvents(t.Context(),
+		storagev1.ExecutionEventFilter{Namespace: namespace, StreamID: "stream-a"})
+	require.NoError(t, err)
+	require.Len(t, stream, 2, "the Session's events stay in their stream")
+	require.Empty(t, stream[0].SessionName)
+	require.Equal(t, "session-2", stream[1].SessionName)
+}

@@ -472,7 +472,8 @@ func (s *Store) HasSessionCleanupIntent(ctx context.Context, namespace, sessionN
 // PrepareSessionCleanup implements storagev1.SessionCleanupPersistenceStore:
 // it records the cleanup plan of a quiescent Session, judged at the plan's
 // preparation time, and reclaims a transient Task lock expired then. The
-// plan already recorded for the same operation is returned again.
+// plan already recorded for the same operation is returned again; a
+// cleanup that completed is not prepared again.
 //
 // Preparing locks and reads the Session's row, and every write the plan
 // refuses changes that row: a write that reached the row before the plan
@@ -504,6 +505,14 @@ func (s *Store) PrepareSessionCleanup(
 				return existing, nil
 			}
 			if !errors.Is(err, storagev1.ErrNotFound) {
+				return nil, err
+			}
+			// A completed cleanup is final: preparing it again would let a
+			// second completion repeat its effects. A name reused since keeps
+			// no completion, as CreateSession and AcquireChatTurn remove it.
+			if _, err := readCleanupCompletion(ctx, tx, intent.Namespace, intent.SessionName); err == nil {
+				return nil, storagev1.ConflictErrorf("session %s/%s cleanup already completed", intent.Namespace, intent.SessionName)
+			} else if !errors.Is(err, storagev1.ErrNotFound) {
 				return nil, err
 			}
 			reclaimLock, err := checkCleanupEligibility(ctx, tx, intent, guard, exists)
@@ -544,8 +553,9 @@ func (s *Store) PrepareSessionCleanup(
 //
 // The SQLite engine also archives the Session's finalized turns as turn
 // cleanup receipts, deletes the turns, their outbox projections, the
-// Session's control record and native Session, and detaches its execution
-// events; the layers that add those records add those steps.
+// Session's control record and native Session; the layers that add those
+// records add those steps. The Session's execution events leave its
+// timeline, as DeleteSession detaches them.
 func (s *Store) CompleteSessionCleanup(ctx context.Context, request storagev1.CompleteSessionCleanupRequest) error {
 	_, err := writeOperation(ctx, s, "CompleteSessionCleanup", nil,
 		func(ctx context.Context, tx pgx.Tx, now time.Time) (noResult, error) {
@@ -591,6 +601,9 @@ func (s *Store) CompleteSessionCleanup(ctx context.Context, request storagev1.Co
 			}
 			if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE namespace = $1 AND name = $2`, namespace, name); err != nil {
 				return noResult{}, fmt.Errorf("delete session %s/%s: %w", namespace, name, err)
+			}
+			if err := detachSessionExecutionEvents(ctx, tx, namespace, name); err != nil {
+				return noResult{}, err
 			}
 			if _, err := tx.Exec(ctx, `DELETE FROM session_cleanup_intents WHERE namespace = $1 AND session_name = $2`,
 				namespace, name); err != nil {

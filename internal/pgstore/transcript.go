@@ -259,9 +259,11 @@ func (s *Store) LoadTranscriptThrough(
 			return err
 		}
 		var throughOrder int64
+		// The hidden identity anchor is no transcript message, so it is no
+		// cutoff either.
 		err := tx.QueryRow(ctx, `SELECT sort_order FROM session_messages
-			WHERE namespace = $1 AND session_name = $2 AND message_id = $3`,
-			namespace, name, throughMessageID).Scan(&throughOrder)
+			WHERE namespace = $1 AND session_name = $2 AND message_id = $3 AND source_type <> $4`,
+			namespace, name, throughMessageID, storagev1.SessionSoulAnchorSource).Scan(&throughOrder)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return storagev1.ErrNotFound
 		}
