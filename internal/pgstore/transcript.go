@@ -119,6 +119,15 @@ func encodeSessionMessage(msg storagev1.SessionMessage, now time.Time) (encodedM
 		encoded.toolCalls = &toolCalls
 	}
 	if len(msg.Metadata) > 0 {
+		// The Session identity reads parse metadata as jsonb, which cannot
+		// hold U+0000, and JSON encoding would replace invalid UTF-8.
+		for key, value := range msg.Metadata {
+			for _, s := range [2]string{key, value} {
+				if !utf8.ValidString(s) || strings.ContainsRune(s, 0) {
+					return encodedMessage{}, storagev1.ValidationErrorf("message metadata is not valid UTF-8 without U+0000")
+				}
+			}
+		}
 		data, err := json.Marshal(msg.Metadata)
 		if err != nil {
 			return encodedMessage{}, storagev1.ValidationErrorf("encode message metadata: %v", err)
