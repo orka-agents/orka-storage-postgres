@@ -391,9 +391,6 @@ var usageSpace = func() string {
 func (s *Store) ListUsageTasksInSessions(
 	ctx context.Context, namespace, namespaceUID string, sessions []string, startedBy time.Time, limit int,
 ) ([]storagev1.UsageTask, error) {
-	if len(sessions) == 0 {
-		return nil, nil
-	}
 	wanted := map[string]bool{}
 	for _, session := range sessions {
 		wanted[session] = true

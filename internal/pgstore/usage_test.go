@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/orka-agents/orka-storage-postgres/internal/pgstore"
+	"github.com/orka-agents/orka-storage-postgres/internal/pgtest"
 )
 
 var usageTime = time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -347,6 +348,53 @@ func TestUsageRecordsRefuseStringsTheyCannotKeep(t *testing.T) {
 	require.Empty(t, data.Tasks)
 	require.Empty(t, data.Observations)
 	require.Empty(t, data.Links)
+}
+
+// A repository is checked before it is lowercased. Lowercasing replaces
+// invalid UTF-8, so two different repositories would otherwise become one.
+func TestUsageRepositoriesAreCheckedBeforeLowercasing(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	work := storagev1.UsageWorkRequest{Namespace: namespace, MonitorName: "monitor", MonitorUID: "monitor-uid",
+		Repository: "org/repo", Kind: "issue", Number: 1, StartedAt: usageTime}
+	require.NoError(t, store.RegisterUsageWork(writeContext(t, store, epoch, "RegisterUsageWork"), work))
+	workID := storagev1.UsageWorkID(namespace, "monitor-uid", "org/repo", "issue", 1)
+	const bad = "Org/Repo\xff"
+	writes := map[string]func() error{
+		"work": func() error {
+			w := work
+			w.Number, w.Repository = 2, bad
+			return store.RegisterUsageWork(writeContext(t, store, epoch, "RegisterUsageWork"), w)
+		},
+		"task": func() error {
+			return store.RegisterUsageTask(writeContext(t, store, epoch, "RegisterUsageTask"), storagev1.UsageTask{
+				Namespace: namespace, TaskUID: "uid-1", TaskName: taskName, Phase: "Running", Repository: bad, StartedAt: usageTime})
+		},
+		"link": func() error {
+			return store.LinkUsagePullRequest(writeContext(t, store, epoch, "LinkUsagePullRequest"), storagev1.UsagePRLink{
+				Namespace: namespace, WorkID: workID, Repository: bad, Number: 7, Origin: storagev1.UsagePRAssisted,
+				EvidenceID: "evidence", LinkedAt: usageTime})
+		},
+		"pull request": func() error {
+			return store.RecordUsagePullRequest(writeContext(t, store, epoch, "RecordUsagePullRequest"),
+				storagev1.UsagePullRequest{Namespace: namespace, Repository: bad, Number: 7, URL: "https://forge.example/pr",
+					State: "open", ObservedAt: usageTime})
+		},
+	}
+	for name, write := range writes {
+		require.ErrorIs(t, write(), storagev1.ErrValidation, name)
+	}
+}
+
+// A read of no Sessions' Tasks still answers only from a dataset the adapter
+// can serve: a dataset at an earlier schema version refuses it.
+func TestUsageTasksOfNoSessionsCheckTheDataset(t *testing.T) {
+	dsn := pgtest.DSN(t)
+	schema := pgtest.NewSchema(t, dsn)
+	require.NoError(t, pgstore.MigrateToVersionForTest(t.Context(), pgtest.Conn(t, dsn), schema, pgstore.SchemaVersion()-1))
+	store := openStore(t, datasetLocation{dsn: dsn, schema: schema})
+	_, err := store.ListUsageTasksInSessions(t.Context(), namespace, "", nil, time.Time{}, 10)
+	require.ErrorIs(t, err, storagev1.ErrIncompatible)
 }
 
 // A refresh lists each pull request once, by the link of its lowest work

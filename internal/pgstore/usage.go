@@ -33,6 +33,16 @@ func marshalUsageRecord(what string, record any) ([]byte, error) {
 	return json.Marshal(record)
 }
 
+// lowerRepository returns a usage record's repository lowercased, after
+// checking it as marshalUsageRecord checks every string. Lowercasing replaces
+// invalid UTF-8, so two different repositories could otherwise become one.
+func lowerRepository(what, repository string) (string, error) {
+	if err := checkUsageValue(what+".Repository", reflect.ValueOf(repository)); err != nil {
+		return "", err
+	}
+	return strings.ToLower(repository), nil
+}
+
 func checkUsageValue(path string, value reflect.Value) error {
 	switch {
 	case value.Type() == timeType:
@@ -90,7 +100,11 @@ func (s *Store) RegisterUsageWork(ctx context.Context, work storagev1.UsageWorkR
 	_, err := writeOperation(ctx, s, "RegisterUsageWork", nil,
 		func(ctx context.Context, tx pgx.Tx, now time.Time) (noResult, error) {
 			work := work
-			work.Repository = strings.ToLower(strings.TrimSpace(work.Repository))
+			repository, err := lowerRepository("usage work", strings.TrimSpace(work.Repository))
+			if err != nil {
+				return noResult{}, err
+			}
+			work.Repository = repository
 			if work.Namespace == "" || work.MonitorUID == "" || work.MonitorName == "" || work.Repository == "" ||
 				work.Number <= 0 || (work.Kind != "issue" && work.Kind != "pull_request") {
 				return noResult{}, storagev1.ValidationErrorf(
@@ -135,7 +149,11 @@ func (s *Store) RegisterUsageTask(ctx context.Context, task storagev1.UsageTask)
 
 func registerUsageTask(ctx context.Context, tx pgx.Tx, now time.Time, task storagev1.UsageTask) error {
 	utcUsageTimes(&task)
-	task.Repository = strings.ToLower(task.Repository)
+	repository, err := lowerRepository("usage task", task.Repository)
+	if err != nil {
+		return err
+	}
+	task.Repository = repository
 	if task.Namespace == "" || task.TaskUID == "" || task.TaskName == "" {
 		return storagev1.ValidationErrorf("usage task requires namespace, name and UID")
 	}
@@ -405,7 +423,11 @@ func (s *Store) LinkUsagePullRequest(ctx context.Context, link storagev1.UsagePR
 
 func linkUsagePullRequest(ctx context.Context, tx pgx.Tx, now time.Time, link storagev1.UsagePRLink) error {
 	utcUsageTimes(&link)
-	link.Repository = strings.ToLower(link.Repository)
+	repository, err := lowerRepository("usage PR link", link.Repository)
+	if err != nil {
+		return err
+	}
+	link.Repository = repository
 	if link.Namespace == "" || link.WorkID == "" || link.Repository == "" || link.Number <= 0 || link.EvidenceID == "" {
 		return storagev1.ValidationErrorf("usage PR link requires work, repository, PR and publication evidence")
 	}
@@ -467,7 +489,11 @@ func (s *Store) RecordUsagePullRequest(ctx context.Context, pr storagev1.UsagePu
 		func(ctx context.Context, tx pgx.Tx, _ time.Time) (noResult, error) {
 			pr := pr
 			utcUsageTimes(&pr)
-			pr.Repository = strings.ToLower(pr.Repository)
+			repository, err := lowerRepository("usage PR observation", pr.Repository)
+			if err != nil {
+				return noResult{}, err
+			}
+			pr.Repository = repository
 			if pr.Namespace == "" || pr.Repository == "" || pr.Number <= 0 || pr.ObservedAt.IsZero() {
 				return noResult{}, storagev1.ValidationErrorf(
 					"usage PR observation requires a namespace, repository, number and timestamp")
