@@ -80,6 +80,8 @@ type options struct {
 	certFile       string
 	keyFile        string
 	bearerTokenDir string
+	saAudiences    listFlag
+	saAccounts     listFlag
 	clientCAFile   string
 	clientURIs     listFlag
 	clientDNSNames listFlag
@@ -114,6 +116,11 @@ func parseOptions(args []string, output io.Writer) (command string, opts options
 	flags.StringVar(&opts.certFile, "tls-cert-file", "", "PEM serving certificate with its chain")
 	flags.StringVar(&opts.keyFile, "tls-key-file", "", "PEM serving private key")
 	flags.StringVar(&opts.bearerTokenDir, "bearer-token-dir", "", "directory of accepted client bearer tokens (files named token*)")
+	flags.Var(&opts.saAudiences, "sa-token-audience",
+		"audience a client's Kubernetes ServiceAccount token must carry; repeatable. With --sa-token-allowed-service-account, "+
+			"the adapter verifies client tokens with the TokenReview API instead of --bearer-token-dir")
+	flags.Var(&opts.saAccounts, "sa-token-allowed-service-account",
+		"ServiceAccount, as system:serviceaccount:<namespace>:<name>, whose token a client may present; repeatable")
 	flags.StringVar(&opts.clientCAFile, "client-ca-file", "", "PEM CA bundle for mTLS client certificates")
 	flags.Var(&opts.clientURIs, "allowed-client-uri", "URI SAN an mTLS client may present; repeatable")
 	flags.Var(&opts.clientDNSNames, "allowed-client-dns-name", "DNS SAN an mTLS client may present; repeatable")
@@ -210,11 +217,22 @@ func run(ctx context.Context, args []string, output io.Writer, logger *slog.Logg
 		CertFile:              opts.certFile,
 		KeyFile:               opts.keyFile,
 		BearerTokenDir:        opts.bearerTokenDir,
+		ServiceAccountTokens:  serviceAccountTokens(opts),
 		ClientCAFile:          opts.clientCAFile,
 		AllowedClientURIs:     opts.clientURIs,
 		AllowedClientDNSNames: opts.clientDNSNames,
 		Logger:                logger,
 	})
+}
+
+// serviceAccountTokens returns the Kubernetes ServiceAccount token
+// authentication the flags ask for, or nil when they ask for none.
+// adapterkit validates it with the rest of its configuration.
+func serviceAccountTokens(opts options) *adapterkit.ServiceAccountTokens {
+	if len(opts.saAudiences) == 0 && len(opts.saAccounts) == 0 {
+		return nil
+	}
+	return &adapterkit.ServiceAccountTokens{Audiences: opts.saAudiences, AllowedServiceAccounts: opts.saAccounts}
 }
 
 func connectionOptions(opts options) (pgconn.Options, error) {
