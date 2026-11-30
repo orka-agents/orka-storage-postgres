@@ -126,7 +126,6 @@ var unimplementedMethods = []string{
 	"HasGatewayTaskTombstone",
 	"HasSessionCleanupFenceForUID",
 	"HasSessionCleanupIntent",
-	"LinkUsagePullRequest",
 	"ListAHPChannels",
 	"ListAHPRecords",
 	"ListAHPSessions",
@@ -164,11 +163,7 @@ var unimplementedMethods = []string{
 	"ListSealedRetiredConnectorCredentials",
 	"ListSessionCleanupIntents",
 	"ListSessionCleanupTurns",
-	"ListTaskCounterObservations",
-	"ListUsagePullRequestLinks",
-	"ListUsageTasksInSessions",
 	"ListWorkActions",
-	"LoadUsage",
 	"MaintainGatewayRecords",
 	"MarkExpiredGatewayEventDeadLettered",
 	"MarkFindingDuplicate",
@@ -180,7 +175,6 @@ var unimplementedMethods = []string{
 	"PreviewScanTaskIngestion",
 	"ProjectGatewayTerminal",
 	"ProjectSessionLineage",
-	"PruneUsage",
 	"PutAHPClient",
 	"PutAHPRecord",
 	"PutAHPSession",
@@ -190,10 +184,6 @@ var unimplementedMethods = []string{
 	"ReadSessionSoul",
 	"ReadSessionTurnFinalizationBasis",
 	"RecordMemoryRecall",
-	"RecordUsage",
-	"RecordUsagePullRequest",
-	"RegisterUsageTask",
-	"RegisterUsageWork",
 	"ReleaseMemoryConsolidationRun",
 	"RenewAuthSession",
 	"RenewGatewayEventClaim",
@@ -925,12 +915,6 @@ func (s *Store) HasSessionCleanupIntent(context.Context, string, string) (r0 boo
 	return
 }
 
-// LinkUsagePullRequest is not implemented yet.
-func (s *Store) LinkUsagePullRequest(context.Context, storagev1.UsagePRLink) (err error) {
-	err = unimplemented("LinkUsagePullRequest")
-	return
-}
-
 // ListAHPChannels is not implemented yet.
 func (s *Store) ListAHPChannels(context.Context, string, string) (r0 []string, err error) {
 	err = unimplemented("ListAHPChannels")
@@ -1153,33 +1137,9 @@ func (s *Store) ListSessionCleanupTurns(context.Context, storagev1.SessionCleanu
 	return
 }
 
-// ListTaskCounterObservations is not implemented yet.
-func (s *Store) ListTaskCounterObservations(context.Context, string, string) (r0 []storagev1.UsageObservation, err error) {
-	err = unimplemented("ListTaskCounterObservations")
-	return
-}
-
-// ListUsagePullRequestLinks is not implemented yet.
-func (s *Store) ListUsagePullRequestLinks(context.Context, string, string, time.Time, int) (r0 []storagev1.UsagePRLink, err error) {
-	err = unimplemented("ListUsagePullRequestLinks")
-	return
-}
-
-// ListUsageTasksInSessions is not implemented yet.
-func (s *Store) ListUsageTasksInSessions(context.Context, string, string, []string, time.Time, int) (r0 []storagev1.UsageTask, err error) {
-	err = unimplemented("ListUsageTasksInSessions")
-	return
-}
-
 // ListWorkActions is not implemented yet.
 func (s *Store) ListWorkActions(context.Context, storagev1.WorkActionFilter) (r0 []storagev1.WorkAction, r1 string, err error) {
 	err = unimplemented("ListWorkActions")
-	return
-}
-
-// LoadUsage is not implemented yet.
-func (s *Store) LoadUsage(context.Context, storagev1.UsageFilter) (r0 storagev1.UsageData, err error) {
-	err = unimplemented("LoadUsage")
 	return
 }
 
@@ -1249,12 +1209,6 @@ func (s *Store) ProjectSessionLineage(context.Context, storagev1.SessionLineage)
 	return
 }
 
-// PruneUsage is not implemented yet.
-func (s *Store) PruneUsage(context.Context, time.Time) (err error) {
-	err = unimplemented("PruneUsage")
-	return
-}
-
 // PutAHPClient is not implemented yet.
 func (s *Store) PutAHPClient(context.Context, storagev1.AHPClient) (err error) {
 	err = unimplemented("PutAHPClient")
@@ -1306,30 +1260,6 @@ func (s *Store) ReadSessionTurnFinalizationBasis(context.Context, string, string
 // RecordMemoryRecall is not implemented yet.
 func (s *Store) RecordMemoryRecall(context.Context, storagev1.MemoryRecall) (err error) {
 	err = unimplemented("RecordMemoryRecall")
-	return
-}
-
-// RecordUsage is not implemented yet.
-func (s *Store) RecordUsage(context.Context, storagev1.UsageObservation) (err error) {
-	err = unimplemented("RecordUsage")
-	return
-}
-
-// RecordUsagePullRequest is not implemented yet.
-func (s *Store) RecordUsagePullRequest(context.Context, storagev1.UsagePullRequest) (err error) {
-	err = unimplemented("RecordUsagePullRequest")
-	return
-}
-
-// RegisterUsageTask is not implemented yet.
-func (s *Store) RegisterUsageTask(context.Context, storagev1.UsageTask) (err error) {
-	err = unimplemented("RegisterUsageTask")
-	return
-}
-
-// RegisterUsageWork is not implemented yet.
-func (s *Store) RegisterUsageWork(context.Context, storagev1.UsageWorkRequest) (err error) {
-	err = unimplemented("RegisterUsageWork")
 	return
 }
 

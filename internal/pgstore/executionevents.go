@@ -226,13 +226,25 @@ func executionEventID(namespace, streamType, streamID string, seq int64) string 
 var eventIDPart = strings.NewReplacer("%", "%25", "/", "%2F")
 
 // recordExecutionEventUsage records the usage observation a new event
-// carries, in the append's transaction. Usage records are not served yet, so
-// an event that carries one is refused rather than appended without it.
-func recordExecutionEventUsage(_ context.Context, _ pgx.Tx, usage *storagev1.ExecutionEventUsage) error {
+// carries, in the append's transaction, as RecordUsage would. With
+// KeepFirstObservedAt, a retried report keeps the observation time already
+// recorded under its ID, as in the SQLite engine.
+func recordExecutionEventUsage(ctx context.Context, tx pgx.Tx, usage *storagev1.ExecutionEventUsage) error {
 	if usage == nil {
 		return nil
 	}
-	return unimplemented("usage carried by an execution event")
+	observation := usage.Observation
+	if usage.KeepFirstObservedAt {
+		existing, found, err := readUsageRecord[storagev1.UsageObservation](ctx, tx,
+			`SELECT data FROM usage_observations WHERE namespace = $1 AND id = $2`, observation.Namespace, observation.ID)
+		if err != nil {
+			return err
+		}
+		if found {
+			observation.ObservedAt = existing.ObservedAt
+		}
+	}
+	return recordUsageObservation(ctx, tx, observation)
 }
 
 // sameExecutionEventIdentity reports whether a request with a stored event's
