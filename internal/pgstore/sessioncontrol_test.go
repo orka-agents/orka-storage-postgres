@@ -185,31 +185,47 @@ func TestReleasingAChatTurnKeepsAControlledSession(t *testing.T) {
 	}
 }
 
-// A write that holds a Session's row while its cleanup is prepared, and has
-// not seen the plan, does not commit after it.
+// A write that waits for a Session's row behind its cleanup preparation,
+// and so has not seen the plan, does not commit after it, even when it
+// would change nothing: an empty batch, or one stored already.
 func TestAnAppendBehindACleanupPreparationIsRefused(t *testing.T) {
-	store := newDataset(t)
-	epoch := advance(t, store)
-	createSession(t, store, epoch, "doomed")
-	prepareCtx := writeContext(t, store, epoch, "PrepareSessionCleanup")
-	appendCtx := writeContext(t, store, epoch, "AppendMessages")
-	release := holdReceipts(t, store)
-	prepared := inBackground(func() error {
-		_, err := store.PrepareSessionCleanup(prepareCtx, cleanupIntent("doomed", ""))
-		return err
-	})
-	waitForLockWaiter(t, store, "INSERT INTO operation_receipts")
-	appended := inBackground(func() error {
-		return store.AppendMessages(appendCtx, namespace, "doomed", []storagev1.SessionMessage{{ID: "late", Role: "user", Content: "late"}})
-	})
-	waitUntilBlockedOrDone(t, store, "session", func() bool { return len(appended) > 0 })
-	release()
+	stored := storagev1.SessionMessage{ID: "stored", Role: "user", Content: "stored"}
+	for name, batch := range map[string][]storagev1.SessionMessage{
+		"new":       {{ID: "late", Role: "user", Content: "late"}},
+		"empty":     nil,
+		"duplicate": {stored},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := newDataset(t)
+			epoch := advance(t, store)
+			createSession(t, store, epoch, "doomed")
+			require.NoError(t, store.AppendMessages(writeContext(t, store, epoch, "AppendMessages"), namespace, "doomed",
+				[]storagev1.SessionMessage{stored}))
+			// Spread operation receipts over many index pages, so the two
+			// writes' receipts do not conflict by sharing a page and only
+			// the Session row orders them.
+			execSQL(t, store, `INSERT INTO operation_receipts (operation_id, method, request_digest, state, issued_at, recorded_at)
+				SELECT 'op-' || md5(i::text), 'AppendMessages', '', 'committed', '2030-01-02T03:04:05.000000000Z', '2030-01-02T03:04:05.000000000Z'
+				FROM generate_series(1, 20000) AS i`)
+			prepareCtx := writeContext(t, store, epoch, "PrepareSessionCleanup")
+			appendCtx := writeContext(t, store, epoch, "AppendMessages")
+			release := holdReceipts(t, store)
+			prepared := inBackground(func() error {
+				_, err := store.PrepareSessionCleanup(prepareCtx, cleanupIntent("doomed", ""))
+				return err
+			})
+			waitForLockWaiter(t, store, "INSERT INTO operation_receipts")
+			appended := inBackground(func() error { return store.AppendMessages(appendCtx, namespace, "doomed", batch) })
+			waitUntilBlockedOrDone(t, store, "session", func() bool { return len(appended) > 0 })
+			release()
 
-	require.NoError(t, <-prepared)
-	require.ErrorIs(t, <-appended, storagev1.ErrConflict)
-	session, err := store.GetSession(t.Context(), namespace, "doomed")
-	require.NoError(t, err)
-	require.Empty(t, session.Messages)
+			require.NoError(t, <-prepared)
+			require.ErrorIs(t, <-appended, storagev1.ErrConflict)
+			session, err := store.GetSession(t.Context(), namespace, "doomed")
+			require.NoError(t, err)
+			require.Len(t, session.Messages, 1)
+		})
+	}
 }
 
 // A cleanup is prepared at the time its plan carries: a transient lock
