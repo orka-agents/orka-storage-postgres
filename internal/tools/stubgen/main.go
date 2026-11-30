@@ -91,8 +91,12 @@ func generate(dir string) ([]byte, error) {
 		}
 		file.WriteString(")\n\n")
 	}
-	file.WriteString("// unimplementedMethods is how many contract methods the Store does not\n// implement yet.\n")
-	fmt.Fprintf(&file, "const unimplementedMethods = %d\n\n", len(names))
+	file.WriteString("// unimplementedMethods lists, sorted, the contract methods the Store does\n// not implement yet.\n")
+	file.WriteString("var unimplementedMethods = []string{\n")
+	for _, name := range names {
+		fmt.Fprintf(&file, "\t%q,\n", name)
+	}
+	file.WriteString("}\n\n")
 	file.Write(body.Bytes())
 	return format.Source(file.Bytes())
 }

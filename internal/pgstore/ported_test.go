@@ -25,6 +25,12 @@ var ported = []string{
 	`(sealed-snapshots|sealed-native-sessions)(/|$)`,
 	// Session turns: turn records and their finalization.
 	`session-turn-records(/|$)`,
+	// Session control: soul, lineage and cleanup persistence.
+	`(session-soul|session-lineage|session-cleanup-persistence)(/|$)`,
+	// The Session cleanup protocols, which use only those families.
+	`protocols/P4_(Session_cleanup|transcript-only_Session_cleanup)$`,
+	// Execution events, single and grouped.
+	`(execution-events|grouped-execution-events)(/|$)`,
 	// The write-catalog cases of the ported writes.
 	`(write-envelopes|missing-envelopes|maintenance|durability/restart)/` + portedWrites + `(/|$)`,
 }
@@ -35,26 +41,20 @@ const portedWrites = `(AdvanceWriteWatermark|SaveResult|DeleteResult|SavePromptR
 	`RevokeTaskJob|DeleteTaskJobRevocations|SaveArtifact|DeleteArtifacts|` +
 	`CreateSession|DeleteSession|AcquireLock|ReleaseLock|IsLocked|AppendMessages|AppendMessagesWithLock|` +
 	`UpdateTokenCounts|UpdateTokenCountsWithLock|ReleaseLockWithTokenUsage|AcquireChatTurn|ReleaseChatTurn|` +
-	`CommitSessionTurn|CreateSealedAgentExecutionSnapshot|DeleteAgentExecutionSnapshot|DeleteAgentExecutionSnapshots|` +
-	`SaveSealedNativeSession|StageSealedNativeSessionImport|CreateSessionTurnRecord|CommitSealedSessionTurnFinalization)`
+	`CommitSessionTurn|EnsureSessionSoulWithLock|ProjectSessionLineage|BindSessionCleanupIdentity|PrepareSessionCleanup|` +
+	`CompleteSessionCleanup|AppendExecutionEvent|AppendExecutionEventIfAbsent|AppendExecutionEventWithPlanIfAbsent|` +
+	`AppendExecutionEventsIfAbsent|DeleteExecutionEvents|CreateSealedAgentExecutionSnapshot|DeleteAgentExecutionSnapshot|` +
+	`DeleteAgentExecutionSnapshots|SaveSealedNativeSession|StageSealedNativeSessionImport|` +
+	`CreateSessionTurnRecord|CommitSealedSessionTurnFinalization)`
 
 // waiting lists the cases of ported families that set up or check records
 // of a family not ported yet, with the family they wait for.
 var waiting = []string{
-	// Session soul.
-	`lease-clocks/lease_decisions_require_the_request_time$`,
-	// Execution events and memory consolidation runs: each operation's case
-	// checks that a refused operation left none behind.
+	// Memory consolidation runs: each operation's case checks that a refused
+	// operation left none behind.
 	`task-data-fences/every_fence-checking_method_refuses_a_stale_fence(/|$)`,
-	// Session cleanup persistence (BindSessionCleanupIdentity): these cases
-	// bind a Session's canonical owner.
-	`sealed-native-sessions/(reads_only_for_the_canonical_owner_at_the_current_boundary|captures_advance_monotonically)$`,
-	`(write-envelopes|missing-envelopes|maintenance|durability/restart)/SaveSealedNativeSession(/|$)`,
-	`session-turn-records/`,
-	// Session cleanup persistence (BindSessionCleanupIdentity) and outbox
-	// persistence (GetOutboxProjection): these write cases bind the turn's
-	// Session owner and observe the turn's terminal projection.
-	`(write-envelopes|missing-envelopes|maintenance|durability/restart)/(CreateSessionTurnRecord|CommitSealedSessionTurnFinalization)(/|$)`,
+	// Usage: an event's carried usage observation is recorded with it.
+	`execution-events/carried_usage_commits_with_a_new_event_only$`,
 	// Connector custody.
 	`operation-receipts/removing_custody_answers_a_replay_of_its_sealed_result_with_a_conflict$`,
 }

@@ -81,18 +81,19 @@ type nativeSessionBasis struct {
 	lastID       string
 }
 
-// nativeSessionOwner reads the basis of a Session's native state. With
-// mode lockGuards it holds the Session's row until the transaction ends. A
-// gateway Session is ErrGatewayOwnedSession, and a name deleted with native
-// state is ErrConflict.
+// nativeSessionOwner reads the basis of a Session's native state: its
+// canonical owner is the Session UID bound to it for cleanup. With mode
+// lockGuards it holds the Session's row until the transaction ends. A
+// gateway Session is ErrGatewayOwnedSession; a Session whose cleanup is
+// pending, or a name deleted with native state, is ErrConflict.
 func nativeSessionOwner(ctx context.Context, tx pgx.Tx, namespace, name string, mode guardMode) (nativeSessionBasis, error) {
-	var sessionType string
+	var sessionType, owner string
 	var messageCount int64
-	query := `SELECT session_type, message_count FROM sessions WHERE namespace = $1 AND name = $2`
+	query := `SELECT session_type, message_count, control_session_uid FROM sessions WHERE namespace = $1 AND name = $2`
 	if mode == lockGuards {
 		query += ` FOR NO KEY UPDATE`
 	}
-	err := tx.QueryRow(ctx, query, namespace, name).Scan(&sessionType, &messageCount)
+	err := tx.QueryRow(ctx, query, namespace, name).Scan(&sessionType, &messageCount, &owner)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nativeSessionBasis{}, storagev1.ErrNotFound
 	}
@@ -102,11 +103,14 @@ func nativeSessionOwner(ctx context.Context, tx pgx.Tx, namespace, name string, 
 	if sessionType == storagev1.SessionTypeGateway {
 		return nativeSessionBasis{}, storagev1.ErrGatewayOwnedSession
 	}
-	if err := ensureNativeSessionNameAvailable(ctx, tx, namespace, name); err != nil {
+	pending, err := cleanupIntentExists(ctx, tx, namespace, name)
+	if err != nil {
 		return nativeSessionBasis{}, err
 	}
-	owner, err := canonicalSessionUID(ctx, tx, namespace, name)
-	if err != nil {
+	if pending {
+		return nativeSessionBasis{}, storagev1.ConflictErrorf("session %s/%s is being deleted", namespace, name)
+	}
+	if err := ensureNativeSessionNameAvailable(ctx, tx, namespace, name); err != nil {
 		return nativeSessionBasis{}, err
 	}
 	lastID, err := lastSessionMessageID(ctx, tx, namespace, name, messageCount)
@@ -114,13 +118,6 @@ func nativeSessionOwner(ctx context.Context, tx pgx.Tx, namespace, name string, 
 		return nativeSessionBasis{}, err
 	}
 	return nativeSessionBasis{owner: owner, messageCount: int(messageCount), lastID: lastID}, nil
-}
-
-// canonicalSessionUID returns the Session UID bound as the Session's
-// canonical owner, or empty. Binding an owner is part of Session cleanup
-// persistence, which this layer does not store yet, so no Session has one.
-func canonicalSessionUID(context.Context, pgx.Tx, string, string) (string, error) {
-	return "", nil
 }
 
 // lastSessionMessageID returns the ID of the Session's last transcript
@@ -316,7 +313,7 @@ func (s *Store) StageSealedNativeSessionImport(
 				return nil, err
 			}
 			receipt.CreatedAt = receipt.CreatedAt.UTC()
-			if err := ensureNativeSessionNameAvailable(ctx, tx, record.Namespace, record.SessionName); err != nil {
+			if err := ensureNativeImportNameFree(ctx, tx, record.Namespace, record.SessionName); err != nil {
 				return nil, err
 			}
 			var sessionType string
@@ -376,6 +373,22 @@ func (s *Store) StageSealedNativeSessionImport(
 			}
 			return &receipt, nil
 		})
+}
+
+// ensureNativeImportNameFree refuses an import of a name with a pending or
+// completed cleanup, whatever the completion, or a name deleted with native
+// state.
+func ensureNativeImportNameFree(ctx context.Context, tx pgx.Tx, namespace, name string) error {
+	var denied bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM session_cleanup_intents WHERE namespace = $1 AND session_name = $2)
+			OR EXISTS (SELECT 1 FROM session_cleanup_completions WHERE namespace = $1 AND session_name = $2)`,
+		namespace, name).Scan(&denied); err != nil {
+		return fmt.Errorf("read the cleanup of session %s/%s: %w", namespace, name, err)
+	}
+	if denied {
+		return storagev1.ConflictErrorf("session %s/%s is being deleted or was deleted", namespace, name)
+	}
+	return ensureNativeSessionNameAvailable(ctx, tx, namespace, name)
 }
 
 func validateNativeImport(record storagev1.SealedNativeSession, receipt storagev1.NativeSessionImportReceipt) error {
