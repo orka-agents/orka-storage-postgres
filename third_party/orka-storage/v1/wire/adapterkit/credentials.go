@@ -286,6 +286,28 @@ func (c *credentialStore) serverTLS() *tls.Config {
 }
 
 func (c *credentialStore) Authenticate(ctx context.Context, _ string, header metadata.MD) error {
+	if err := c.authenticateLocally(ctx, header); err != nil {
+		return err
+	}
+	if c.reviewer != nil {
+		if err := c.reviewer.authenticate(ctx, header); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *credentialStore) AuthenticateWithoutWaiting(ctx context.Context, _ string, header metadata.MD) (bool, error) {
+	if err := c.authenticateLocally(ctx, header); err != nil {
+		return true, err
+	}
+	if c.reviewer != nil {
+		return c.reviewer.authenticateWithoutWaiting(header)
+	}
+	return true, nil
+}
+
+func (c *credentialStore) authenticateLocally(ctx context.Context, header metadata.MD) error {
 	if c.config.BearerTokenDir != "" {
 		if err := c.authenticateBearer(header); err != nil {
 			return err
@@ -293,11 +315,6 @@ func (c *credentialStore) Authenticate(ctx context.Context, _ string, header met
 	}
 	if c.config.ClientCAFile != "" {
 		if err := c.authenticateCertificate(ctx); err != nil {
-			return err
-		}
-	}
-	if c.reviewer != nil {
-		if err := c.reviewer.authenticate(ctx, header); err != nil {
 			return err
 		}
 	}
