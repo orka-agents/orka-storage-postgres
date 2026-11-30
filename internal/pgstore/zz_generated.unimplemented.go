@@ -14,29 +14,21 @@ var unimplementedMethods = []string{
 	"ActivateSessionTurnProjection",
 	"AdmitGatewayEvent",
 	"AppendAHPJournal",
-	"AppendExecutionEvent",
-	"AppendExecutionEventIfAbsent",
-	"AppendExecutionEventWithPlanIfAbsent",
-	"AppendExecutionEventsIfAbsent",
 	"ArchiveMemoryProposal",
 	"BeginMemoryConsolidationRun",
 	"BindPatchProposalPublicationEvidence",
-	"BindSessionCleanupIdentity",
 	"ClaimNextGatewayDelivery",
 	"ClaimNextGatewayEvent",
 	"ClaimOutboxProjectionRecords",
 	"CommitMemoryProposalApplication",
 	"CommitScanTaskIngestion",
 	"CommitSealedConnectorCompletion",
-	"CommitSealedSessionTurnFinalization",
 	"CompleteMemoryConsolidationRun",
 	"CompleteOutboxProjectionRecord",
 	"CompleteScanRunCancellation",
 	"CompleteScanTaskIngestion",
-	"CompleteSessionCleanup",
 	"ConsumeSealedConnectorCompletion",
 	"ConsumeSealedConnectorConsent",
-	"CountAgentExecutionSnapshotReferences",
 	"CountUnsettledOutboxProjections",
 	"CreateAHPToken",
 	"CreateAuthSession",
@@ -46,26 +38,20 @@ var unimplementedMethods = []string{
 	"CreateMemoryProposal",
 	"CreatePatchProposal",
 	"CreateScanRun",
-	"CreateSealedAgentExecutionSnapshot",
 	"CreateSealedConnectorCompletion",
 	"CreateSealedConnectorConsent",
-	"CreateSessionTurnRecord",
 	"DeferGatewayEventProjection",
 	"DeleteAHPChannelStates",
 	"DeleteAHPRecord",
 	"DeleteAHPRecords",
 	"DeleteAHPSession",
-	"DeleteAgentExecutionSnapshot",
-	"DeleteAgentExecutionSnapshots",
 	"DeleteConnectorCompletion",
 	"DeleteConnectorConsentsForConnection",
 	"DeleteConnectorCredential",
-	"DeleteExecutionEvents",
 	"DeleteGatewayTaskCleanupReceipt",
 	"DeleteMemory",
 	"EnqueueGatewayMessage",
 	"EnqueueOutboxProjectionRecord",
-	"EnsureSessionSoulWithLock",
 	"ExpireGatewayEvent",
 	"ExpireGatewayEventWithDelivery",
 	"FreezeGatewayEventTaskRuntimeAllowedTools",
@@ -85,8 +71,6 @@ var unimplementedMethods = []string{
 	"GetGatewayMessageBudget",
 	"GetGatewayQueueStats",
 	"GetGatewayTaskCleanupReceipt",
-	"GetLatestExecutionEventSeq",
-	"GetLatestExecutionEventSeqs",
 	"GetLatestThreatModel",
 	"GetMemory",
 	"GetMemoryConsolidationCursor",
@@ -96,28 +80,15 @@ var unimplementedMethods = []string{
 	"GetReviewSlice",
 	"GetScanRun",
 	"GetScanTaskIngestion",
-	"GetSealedAgentExecutionSnapshot",
 	"GetSealedConnectorCompletion",
 	"GetSealedConnectorCredential",
-	"GetSealedNativeSession",
-	"GetSessionCleanupCompletion",
-	"GetSessionCleanupIdentity",
-	"GetSessionCleanupIntent",
-	"GetSessionLineage",
-	"GetSessionTurn",
-	"GetSessionTurnCleanupReceipt",
 	"HasGatewayTaskTombstone",
-	"HasSessionCleanupFenceForUID",
-	"HasSessionCleanupIntent",
-	"LinkUsagePullRequest",
 	"ListAHPChannels",
 	"ListAHPRecords",
 	"ListAHPSessions",
 	"ListAHPTokens",
 	"ListActiveScanRuns",
-	"ListAgentExecutionSnapshotMetadataBefore",
 	"ListDroppedFindings",
-	"ListExecutionEvents",
 	"ListFindings",
 	"ListGatewayDeliveries",
 	"ListGatewayEvents",
@@ -130,43 +101,25 @@ var unimplementedMethods = []string{
 	"ListReviewSlices",
 	"ListScanRuns",
 	"ListScanRunsPendingCancellation",
-	"ListSealedAgentExecutionSnapshots",
 	"ListSealedConnectorCompletions",
 	"ListSealedConnectorConsents",
 	"ListSealedConnectorCredentials",
-	"ListSealedNativeSessions",
 	"ListSealedRetiredConnectorCredentials",
-	"ListSessionCleanupIntents",
-	"ListSessionCleanupTurns",
-	"ListSessionExecutionEvents",
-	"ListTaskCounterObservations",
-	"ListUsagePullRequestLinks",
-	"ListUsageTasksInSessions",
-	"LoadUsage",
 	"MaintainGatewayRecords",
 	"MarkExpiredGatewayEventDeadLettered",
 	"MarkFindingDuplicate",
 	"MarkGatewayDeliveryDelivered",
 	"MarkGatewayDeliveryTerminal",
 	"MarkGatewayEventTaskCreated",
-	"PrepareSessionCleanup",
 	"PreviewScanTaskIngestion",
 	"ProjectGatewayTerminal",
-	"ProjectSessionLineage",
-	"PruneUsage",
 	"PutAHPClient",
 	"PutAHPRecord",
 	"PutAHPSession",
 	"PutSealedConnectorCredential",
 	"ReadAHPJournal",
 	"ReadConnectorCustody",
-	"ReadSessionSoul",
-	"ReadSessionTurnFinalizationBasis",
 	"RecordMemoryRecall",
-	"RecordUsage",
-	"RecordUsagePullRequest",
-	"RegisterUsageTask",
-	"RegisterUsageWork",
 	"ReleaseMemoryConsolidationRun",
 	"RenewAuthSession",
 	"RenewGatewayEventClaim",
@@ -180,13 +133,11 @@ var unimplementedMethods = []string{
 	"ReviewMemoryProposal",
 	"RevokeAHPToken",
 	"RevokeAuthSession",
-	"SaveSealedNativeSession",
 	"SaveThreatModel",
 	"SaveThreatModelIfVersion",
 	"ScheduleGatewayDeliveryRetry",
 	"SetMemoryDisabled",
 	"ShredConnectorCredential",
-	"StageSealedNativeSessionImport",
 	"TombstoneConnectorCustody",
 	"UpdateFindingState",
 	"UpdateMemory",
@@ -216,30 +167,6 @@ func (s *Store) AppendAHPJournal(context.Context, string, int64, []storagev1.AHP
 	return
 }
 
-// AppendExecutionEvent is not implemented yet.
-func (s *Store) AppendExecutionEvent(context.Context, *storagev1.ExecutionEvent) (r0 *storagev1.ExecutionEvent, err error) {
-	err = unimplemented("AppendExecutionEvent")
-	return
-}
-
-// AppendExecutionEventIfAbsent is not implemented yet.
-func (s *Store) AppendExecutionEventIfAbsent(context.Context, *storagev1.ExecutionEvent, string) (r0 *storagev1.ExecutionEvent, r1 bool, err error) {
-	err = unimplemented("AppendExecutionEventIfAbsent")
-	return
-}
-
-// AppendExecutionEventWithPlanIfAbsent is not implemented yet.
-func (s *Store) AppendExecutionEventWithPlanIfAbsent(context.Context, *storagev1.ExecutionEvent, string, *storagev1.PlanState) (r0 *storagev1.ExecutionEvent, r1 bool, err error) {
-	err = unimplemented("AppendExecutionEventWithPlanIfAbsent")
-	return
-}
-
-// AppendExecutionEventsIfAbsent is not implemented yet.
-func (s *Store) AppendExecutionEventsIfAbsent(context.Context, []storagev1.ExecutionEventAppend) (r0 []storagev1.ExecutionEventAppendResult, err error) {
-	err = unimplemented("AppendExecutionEventsIfAbsent")
-	return
-}
-
 // ArchiveMemoryProposal is not implemented yet.
 func (s *Store) ArchiveMemoryProposal(context.Context, string, string) (err error) {
 	err = unimplemented("ArchiveMemoryProposal")
@@ -255,12 +182,6 @@ func (s *Store) BeginMemoryConsolidationRun(context.Context, *storagev1.MemoryCo
 // BindPatchProposalPublicationEvidence is not implemented yet.
 func (s *Store) BindPatchProposalPublicationEvidence(context.Context, *storagev1.PatchProposal) (err error) {
 	err = unimplemented("BindPatchProposalPublicationEvidence")
-	return
-}
-
-// BindSessionCleanupIdentity is not implemented yet.
-func (s *Store) BindSessionCleanupIdentity(context.Context, string, string, string) (err error) {
-	err = unimplemented("BindSessionCleanupIdentity")
 	return
 }
 
@@ -300,12 +221,6 @@ func (s *Store) CommitSealedConnectorCompletion(context.Context, storagev1.Commi
 	return
 }
 
-// CommitSealedSessionTurnFinalization is not implemented yet.
-func (s *Store) CommitSealedSessionTurnFinalization(context.Context, storagev1.SealedSessionTurnFinalization) (r0 *storagev1.SessionTurn, err error) {
-	err = unimplemented("CommitSealedSessionTurnFinalization")
-	return
-}
-
 // CompleteMemoryConsolidationRun is not implemented yet.
 func (s *Store) CompleteMemoryConsolidationRun(context.Context, storagev1.MemoryConsolidationCompletion) (r0 *storagev1.MemoryConsolidationRun, err error) {
 	err = unimplemented("CompleteMemoryConsolidationRun")
@@ -330,12 +245,6 @@ func (s *Store) CompleteScanTaskIngestion(context.Context, storagev1.ScanTaskIde
 	return
 }
 
-// CompleteSessionCleanup is not implemented yet.
-func (s *Store) CompleteSessionCleanup(context.Context, storagev1.CompleteSessionCleanupRequest) (err error) {
-	err = unimplemented("CompleteSessionCleanup")
-	return
-}
-
 // ConsumeSealedConnectorCompletion is not implemented yet.
 func (s *Store) ConsumeSealedConnectorCompletion(context.Context, string) (r0 *storagev1.SealedConnectorCompletion, err error) {
 	err = unimplemented("ConsumeSealedConnectorCompletion")
@@ -345,12 +254,6 @@ func (s *Store) ConsumeSealedConnectorCompletion(context.Context, string) (r0 *s
 // ConsumeSealedConnectorConsent is not implemented yet.
 func (s *Store) ConsumeSealedConnectorConsent(context.Context, string, time.Time) (r0 *storagev1.SealedConnectorConsent, err error) {
 	err = unimplemented("ConsumeSealedConnectorConsent")
-	return
-}
-
-// CountAgentExecutionSnapshotReferences is not implemented yet.
-func (s *Store) CountAgentExecutionSnapshotReferences(context.Context, storagev1.AgentExecutionSnapshotKey) (r0 storagev1.AgentExecutionSnapshotReferenceCounts, err error) {
-	err = unimplemented("CountAgentExecutionSnapshotReferences")
 	return
 }
 
@@ -408,12 +311,6 @@ func (s *Store) CreateScanRun(context.Context, *storagev1.ScanRun) (err error) {
 	return
 }
 
-// CreateSealedAgentExecutionSnapshot is not implemented yet.
-func (s *Store) CreateSealedAgentExecutionSnapshot(context.Context, storagev1.SealedAgentExecutionSnapshot) (err error) {
-	err = unimplemented("CreateSealedAgentExecutionSnapshot")
-	return
-}
-
 // CreateSealedConnectorCompletion is not implemented yet.
 func (s *Store) CreateSealedConnectorCompletion(context.Context, storagev1.CreateSealedConnectorCompletionRequest) (err error) {
 	err = unimplemented("CreateSealedConnectorCompletion")
@@ -423,12 +320,6 @@ func (s *Store) CreateSealedConnectorCompletion(context.Context, storagev1.Creat
 // CreateSealedConnectorConsent is not implemented yet.
 func (s *Store) CreateSealedConnectorConsent(context.Context, storagev1.CreateSealedConnectorConsentRequest) (err error) {
 	err = unimplemented("CreateSealedConnectorConsent")
-	return
-}
-
-// CreateSessionTurnRecord is not implemented yet.
-func (s *Store) CreateSessionTurnRecord(context.Context, storagev1.CreateSessionTurnRecordRequest) (r0 *storagev1.SessionTurn, err error) {
-	err = unimplemented("CreateSessionTurnRecord")
 	return
 }
 
@@ -462,18 +353,6 @@ func (s *Store) DeleteAHPSession(context.Context, string, string) (err error) {
 	return
 }
 
-// DeleteAgentExecutionSnapshot is not implemented yet.
-func (s *Store) DeleteAgentExecutionSnapshot(context.Context, storagev1.AgentExecutionSnapshotKey) (err error) {
-	err = unimplemented("DeleteAgentExecutionSnapshot")
-	return
-}
-
-// DeleteAgentExecutionSnapshots is not implemented yet.
-func (s *Store) DeleteAgentExecutionSnapshots(context.Context, string) (err error) {
-	err = unimplemented("DeleteAgentExecutionSnapshots")
-	return
-}
-
 // DeleteConnectorCompletion is not implemented yet.
 func (s *Store) DeleteConnectorCompletion(context.Context, string) (err error) {
 	err = unimplemented("DeleteConnectorCompletion")
@@ -489,12 +368,6 @@ func (s *Store) DeleteConnectorConsentsForConnection(context.Context, string) (e
 // DeleteConnectorCredential is not implemented yet.
 func (s *Store) DeleteConnectorCredential(context.Context, string) (err error) {
 	err = unimplemented("DeleteConnectorCredential")
-	return
-}
-
-// DeleteExecutionEvents is not implemented yet.
-func (s *Store) DeleteExecutionEvents(context.Context, string, string, string) (err error) {
-	err = unimplemented("DeleteExecutionEvents")
 	return
 }
 
@@ -519,12 +392,6 @@ func (s *Store) EnqueueGatewayMessage(context.Context, storagev1.GatewayMessageE
 // EnqueueOutboxProjectionRecord is not implemented yet.
 func (s *Store) EnqueueOutboxProjectionRecord(context.Context, *storagev1.OutboxProjection, storagev1.ControllerEpochFence) (r0 *storagev1.OutboxProjection, err error) {
 	err = unimplemented("EnqueueOutboxProjectionRecord")
-	return
-}
-
-// EnsureSessionSoulWithLock is not implemented yet.
-func (s *Store) EnsureSessionSoulWithLock(context.Context, storagev1.SessionOwnerWrite, string) (err error) {
-	err = unimplemented("EnsureSessionSoulWithLock")
 	return
 }
 
@@ -642,18 +509,6 @@ func (s *Store) GetGatewayTaskCleanupReceipt(context.Context, string, string, st
 	return
 }
 
-// GetLatestExecutionEventSeq is not implemented yet.
-func (s *Store) GetLatestExecutionEventSeq(context.Context, string, string, string) (r0 int64, err error) {
-	err = unimplemented("GetLatestExecutionEventSeq")
-	return
-}
-
-// GetLatestExecutionEventSeqs is not implemented yet.
-func (s *Store) GetLatestExecutionEventSeqs(context.Context, string, string, []string) (r0 map[string]int64, err error) {
-	err = unimplemented("GetLatestExecutionEventSeqs")
-	return
-}
-
 // GetLatestThreatModel is not implemented yet.
 func (s *Store) GetLatestThreatModel(context.Context, string, string) (r0 *storagev1.ThreatModel, err error) {
 	err = unimplemented("GetLatestThreatModel")
@@ -708,12 +563,6 @@ func (s *Store) GetScanTaskIngestion(context.Context, storagev1.ScanTaskIdentity
 	return
 }
 
-// GetSealedAgentExecutionSnapshot is not implemented yet.
-func (s *Store) GetSealedAgentExecutionSnapshot(context.Context, storagev1.AgentExecutionSnapshotKey) (r0 *storagev1.SealedAgentExecutionSnapshot, err error) {
-	err = unimplemented("GetSealedAgentExecutionSnapshot")
-	return
-}
-
 // GetSealedConnectorCompletion is not implemented yet.
 func (s *Store) GetSealedConnectorCompletion(context.Context, string) (r0 *storagev1.SealedConnectorCompletion, err error) {
 	err = unimplemented("GetSealedConnectorCompletion")
@@ -726,69 +575,9 @@ func (s *Store) GetSealedConnectorCredential(context.Context, string) (r0 *stora
 	return
 }
 
-// GetSealedNativeSession is not implemented yet.
-func (s *Store) GetSealedNativeSession(context.Context, string, string, string) (r0 *storagev1.SealedNativeSession, err error) {
-	err = unimplemented("GetSealedNativeSession")
-	return
-}
-
-// GetSessionCleanupCompletion is not implemented yet.
-func (s *Store) GetSessionCleanupCompletion(context.Context, string, string) (r0 *storagev1.SessionCleanupCompletion, err error) {
-	err = unimplemented("GetSessionCleanupCompletion")
-	return
-}
-
-// GetSessionCleanupIdentity is not implemented yet.
-func (s *Store) GetSessionCleanupIdentity(context.Context, string, string) (r0 string, err error) {
-	err = unimplemented("GetSessionCleanupIdentity")
-	return
-}
-
-// GetSessionCleanupIntent is not implemented yet.
-func (s *Store) GetSessionCleanupIntent(context.Context, string, string) (r0 *storagev1.SessionCleanupIntent, err error) {
-	err = unimplemented("GetSessionCleanupIntent")
-	return
-}
-
-// GetSessionLineage is not implemented yet.
-func (s *Store) GetSessionLineage(context.Context, string, string) (r0 *storagev1.SessionLineage, err error) {
-	err = unimplemented("GetSessionLineage")
-	return
-}
-
-// GetSessionTurn is not implemented yet.
-func (s *Store) GetSessionTurn(context.Context, string) (r0 *storagev1.SessionTurn, err error) {
-	err = unimplemented("GetSessionTurn")
-	return
-}
-
-// GetSessionTurnCleanupReceipt is not implemented yet.
-func (s *Store) GetSessionTurnCleanupReceipt(context.Context, string, string, string) (r0 *storagev1.SessionTurnCleanupReceipt, err error) {
-	err = unimplemented("GetSessionTurnCleanupReceipt")
-	return
-}
-
 // HasGatewayTaskTombstone is not implemented yet.
 func (s *Store) HasGatewayTaskTombstone(context.Context, string, string, string) (r0 bool, err error) {
 	err = unimplemented("HasGatewayTaskTombstone")
-	return
-}
-
-// HasSessionCleanupFenceForUID is not implemented yet.
-func (s *Store) HasSessionCleanupFenceForUID(context.Context, string) (r0 bool, err error) {
-	err = unimplemented("HasSessionCleanupFenceForUID")
-	return
-}
-
-// HasSessionCleanupIntent is not implemented yet.
-func (s *Store) HasSessionCleanupIntent(context.Context, string, string) (r0 bool, err error) {
-	err = unimplemented("HasSessionCleanupIntent")
-	return
-}
-
-// LinkUsagePullRequest is not implemented yet.
-func (s *Store) LinkUsagePullRequest(context.Context, storagev1.UsagePRLink) (err error) {
-	err = unimplemented("LinkUsagePullRequest")
 	return
 }
 
@@ -822,21 +611,9 @@ func (s *Store) ListActiveScanRuns(context.Context, string, string) (r0 []storag
 	return
 }
 
-// ListAgentExecutionSnapshotMetadataBefore is not implemented yet.
-func (s *Store) ListAgentExecutionSnapshotMetadataBefore(context.Context, time.Time) (r0 []storagev1.AgentExecutionSnapshotMetadata, err error) {
-	err = unimplemented("ListAgentExecutionSnapshotMetadataBefore")
-	return
-}
-
 // ListDroppedFindings is not implemented yet.
 func (s *Store) ListDroppedFindings(context.Context, storagev1.DroppedFindingFilter) (r0 []storagev1.DroppedFinding, r1 string, err error) {
 	err = unimplemented("ListDroppedFindings")
-	return
-}
-
-// ListExecutionEvents is not implemented yet.
-func (s *Store) ListExecutionEvents(context.Context, storagev1.ExecutionEventFilter) (r0 []storagev1.ExecutionEvent, err error) {
-	err = unimplemented("ListExecutionEvents")
 	return
 }
 
@@ -912,12 +689,6 @@ func (s *Store) ListScanRunsPendingCancellation(context.Context, string, string)
 	return
 }
 
-// ListSealedAgentExecutionSnapshots is not implemented yet.
-func (s *Store) ListSealedAgentExecutionSnapshots(context.Context, string, int) (r0 *storagev1.SealedAgentExecutionSnapshotPage, err error) {
-	err = unimplemented("ListSealedAgentExecutionSnapshots")
-	return
-}
-
 // ListSealedConnectorCompletions is not implemented yet.
 func (s *Store) ListSealedConnectorCompletions(context.Context, string, int) (r0 *storagev1.SealedConnectorCompletionPage, err error) {
 	err = unimplemented("ListSealedConnectorCompletions")
@@ -936,57 +707,9 @@ func (s *Store) ListSealedConnectorCredentials(context.Context, string, int) (r0
 	return
 }
 
-// ListSealedNativeSessions is not implemented yet.
-func (s *Store) ListSealedNativeSessions(context.Context, string, int) (r0 *storagev1.SealedNativeSessionPage, err error) {
-	err = unimplemented("ListSealedNativeSessions")
-	return
-}
-
 // ListSealedRetiredConnectorCredentials is not implemented yet.
 func (s *Store) ListSealedRetiredConnectorCredentials(context.Context, string, int) (r0 *storagev1.SealedRetiredConnectorCredentialPage, err error) {
 	err = unimplemented("ListSealedRetiredConnectorCredentials")
-	return
-}
-
-// ListSessionCleanupIntents is not implemented yet.
-func (s *Store) ListSessionCleanupIntents(context.Context) (r0 []storagev1.SessionCleanupIntent, err error) {
-	err = unimplemented("ListSessionCleanupIntents")
-	return
-}
-
-// ListSessionCleanupTurns is not implemented yet.
-func (s *Store) ListSessionCleanupTurns(context.Context, storagev1.SessionCleanupIntent) (r0 []storagev1.SessionTurn, err error) {
-	err = unimplemented("ListSessionCleanupTurns")
-	return
-}
-
-// ListSessionExecutionEvents is not implemented yet.
-func (s *Store) ListSessionExecutionEvents(context.Context, storagev1.SessionExecutionEventFilter) (r0 []storagev1.SessionExecutionEvent, r1 int64, err error) {
-	err = unimplemented("ListSessionExecutionEvents")
-	return
-}
-
-// ListTaskCounterObservations is not implemented yet.
-func (s *Store) ListTaskCounterObservations(context.Context, string, string) (r0 []storagev1.UsageObservation, err error) {
-	err = unimplemented("ListTaskCounterObservations")
-	return
-}
-
-// ListUsagePullRequestLinks is not implemented yet.
-func (s *Store) ListUsagePullRequestLinks(context.Context, string, string, time.Time, int) (r0 []storagev1.UsagePRLink, err error) {
-	err = unimplemented("ListUsagePullRequestLinks")
-	return
-}
-
-// ListUsageTasksInSessions is not implemented yet.
-func (s *Store) ListUsageTasksInSessions(context.Context, string, string, []string, time.Time, int) (r0 []storagev1.UsageTask, err error) {
-	err = unimplemented("ListUsageTasksInSessions")
-	return
-}
-
-// LoadUsage is not implemented yet.
-func (s *Store) LoadUsage(context.Context, storagev1.UsageFilter) (r0 storagev1.UsageData, err error) {
-	err = unimplemented("LoadUsage")
 	return
 }
 
@@ -1026,12 +749,6 @@ func (s *Store) MarkGatewayEventTaskCreated(context.Context, string, string, str
 	return
 }
 
-// PrepareSessionCleanup is not implemented yet.
-func (s *Store) PrepareSessionCleanup(context.Context, storagev1.SessionCleanupIntent) (r0 *storagev1.SessionCleanupIntent, err error) {
-	err = unimplemented("PrepareSessionCleanup")
-	return
-}
-
 // PreviewScanTaskIngestion is not implemented yet.
 func (s *Store) PreviewScanTaskIngestion(context.Context, storagev1.ScanIngestionPreview) (r0 []storagev1.ScanIngestionReadResult, err error) {
 	err = unimplemented("PreviewScanTaskIngestion")
@@ -1041,18 +758,6 @@ func (s *Store) PreviewScanTaskIngestion(context.Context, storagev1.ScanIngestio
 // ProjectGatewayTerminal is not implemented yet.
 func (s *Store) ProjectGatewayTerminal(context.Context, storagev1.GatewayTerminalProjection) (r0 *storagev1.GatewayDelivery, r1 bool, err error) {
 	err = unimplemented("ProjectGatewayTerminal")
-	return
-}
-
-// ProjectSessionLineage is not implemented yet.
-func (s *Store) ProjectSessionLineage(context.Context, storagev1.SessionLineage) (r0 *storagev1.SessionLineage, err error) {
-	err = unimplemented("ProjectSessionLineage")
-	return
-}
-
-// PruneUsage is not implemented yet.
-func (s *Store) PruneUsage(context.Context, time.Time) (err error) {
-	err = unimplemented("PruneUsage")
 	return
 }
 
@@ -1092,45 +797,9 @@ func (s *Store) ReadConnectorCustody(context.Context, string) (r0 *storagev1.Con
 	return
 }
 
-// ReadSessionSoul is not implemented yet.
-func (s *Store) ReadSessionSoul(context.Context, string, string, string, string) (r0 storagev1.SessionSoulState, err error) {
-	err = unimplemented("ReadSessionSoul")
-	return
-}
-
-// ReadSessionTurnFinalizationBasis is not implemented yet.
-func (s *Store) ReadSessionTurnFinalizationBasis(context.Context, string, string, string) (r0 *storagev1.SessionTurnFinalizationBasis, err error) {
-	err = unimplemented("ReadSessionTurnFinalizationBasis")
-	return
-}
-
 // RecordMemoryRecall is not implemented yet.
 func (s *Store) RecordMemoryRecall(context.Context, storagev1.MemoryRecall) (err error) {
 	err = unimplemented("RecordMemoryRecall")
-	return
-}
-
-// RecordUsage is not implemented yet.
-func (s *Store) RecordUsage(context.Context, storagev1.UsageObservation) (err error) {
-	err = unimplemented("RecordUsage")
-	return
-}
-
-// RecordUsagePullRequest is not implemented yet.
-func (s *Store) RecordUsagePullRequest(context.Context, storagev1.UsagePullRequest) (err error) {
-	err = unimplemented("RecordUsagePullRequest")
-	return
-}
-
-// RegisterUsageTask is not implemented yet.
-func (s *Store) RegisterUsageTask(context.Context, storagev1.UsageTask) (err error) {
-	err = unimplemented("RegisterUsageTask")
-	return
-}
-
-// RegisterUsageWork is not implemented yet.
-func (s *Store) RegisterUsageWork(context.Context, storagev1.UsageWorkRequest) (err error) {
-	err = unimplemented("RegisterUsageWork")
 	return
 }
 
@@ -1212,12 +881,6 @@ func (s *Store) RevokeAuthSession(context.Context, string, time.Time) (err error
 	return
 }
 
-// SaveSealedNativeSession is not implemented yet.
-func (s *Store) SaveSealedNativeSession(context.Context, storagev1.SaveSealedNativeSessionRequest) (err error) {
-	err = unimplemented("SaveSealedNativeSession")
-	return
-}
-
 // SaveThreatModel is not implemented yet.
 func (s *Store) SaveThreatModel(context.Context, *storagev1.ThreatModel) (err error) {
 	err = unimplemented("SaveThreatModel")
@@ -1245,12 +908,6 @@ func (s *Store) SetMemoryDisabled(context.Context, string, string, bool) (err er
 // ShredConnectorCredential is not implemented yet.
 func (s *Store) ShredConnectorCredential(context.Context, string, int64) (err error) {
 	err = unimplemented("ShredConnectorCredential")
-	return
-}
-
-// StageSealedNativeSessionImport is not implemented yet.
-func (s *Store) StageSealedNativeSessionImport(context.Context, storagev1.StageSealedNativeSessionImportRequest) (r0 *storagev1.NativeSessionImportReceipt, err error) {
-	err = unimplemented("StageSealedNativeSessionImport")
 	return
 }
 

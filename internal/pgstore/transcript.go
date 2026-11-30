@@ -61,10 +61,16 @@ func appendSessionMessages(
 	if err != nil {
 		return err
 	}
+	if err := rejectLegacyNativeSession(ctx, tx, namespace, name); err != nil {
+		return err
+	}
 	if owner != nil {
 		if err := verifySessionOwner(guard, *owner); err != nil {
 			return err
 		}
+	}
+	if guard.cleanupPending {
+		return storagev1.ConflictErrorf("session %s/%s is being deleted", namespace, name)
 	}
 	inserted, err := insertSessionMessages(ctx, tx, namespace, name, messages, now)
 	if err != nil || inserted == 0 {
@@ -116,6 +122,15 @@ func encodeSessionMessage(msg storagev1.SessionMessage, now time.Time) (encodedM
 		encoded.toolCalls = &toolCalls
 	}
 	if len(msg.Metadata) > 0 {
+		// The Session identity reads parse metadata as jsonb, which cannot
+		// hold U+0000, and JSON encoding would replace invalid UTF-8.
+		for key, value := range msg.Metadata {
+			for _, s := range [2]string{key, value} {
+				if !utf8.ValidString(s) || strings.ContainsRune(s, 0) {
+					return encodedMessage{}, storagev1.ValidationErrorf("message metadata is not valid UTF-8 without U+0000")
+				}
+			}
+		}
 		data, err := json.Marshal(msg.Metadata)
 		if err != nil {
 			return encodedMessage{}, storagev1.ValidationErrorf("encode message metadata: %v", err)
@@ -256,9 +271,11 @@ func (s *Store) LoadTranscriptThrough(
 			return err
 		}
 		var throughOrder int64
+		// The hidden identity anchor is no transcript message, so it is no
+		// cutoff either.
 		err := tx.QueryRow(ctx, `SELECT sort_order FROM session_messages
-			WHERE namespace = $1 AND session_name = $2 AND message_id = $3`,
-			namespace, name, throughMessageID).Scan(&throughOrder)
+			WHERE namespace = $1 AND session_name = $2 AND message_id = $3 AND source_type <> $4`,
+			namespace, name, throughMessageID, storagev1.SessionSoulAnchorSource).Scan(&throughOrder)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return storagev1.ErrNotFound
 		}

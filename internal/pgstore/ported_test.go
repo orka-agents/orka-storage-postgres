@@ -21,6 +21,7 @@ var ported = []string{
 	`(artifacts|artifact-write-order)(/|$)`,
 	// Sessions: records, transcripts, locks, chat turns and lease clocks.
 	`(sessions|session-locks|chat-turns|lease-clocks)(/|$)`,
+	`concurrency/a_usage_observation_replayed_during_retention_is_recorded$`,
 	// Repository monitors: monitors, runs, items, work actions and the
 	// workflow records they own.
 	`repository-monitors(/|$)`,
@@ -35,7 +36,12 @@ const portedWrites = `(AdvanceWriteWatermark|SaveResult|DeleteResult|SavePromptR
 	`RevokeTaskJob|DeleteTaskJobRevocations|SaveArtifact|DeleteArtifacts|` +
 	`CreateSession|DeleteSession|AcquireLock|ReleaseLock|IsLocked|AppendMessages|AppendMessagesWithLock|` +
 	`UpdateTokenCounts|UpdateTokenCountsWithLock|ReleaseLockWithTokenUsage|AcquireChatTurn|ReleaseChatTurn|` +
-	`CommitSessionTurn|` +
+	`CommitSessionTurn|EnsureSessionSoulWithLock|ProjectSessionLineage|BindSessionCleanupIdentity|PrepareSessionCleanup|` +
+	`CompleteSessionCleanup|AppendExecutionEvent|AppendExecutionEventIfAbsent|AppendExecutionEventWithPlanIfAbsent|` +
+	`AppendExecutionEventsIfAbsent|DeleteExecutionEvents|RegisterUsageWork|RegisterUsageTask|RecordUsage|` +
+	`LinkUsagePullRequest|RecordUsagePullRequest|PruneUsage|CreateSealedAgentExecutionSnapshot|` +
+	`DeleteAgentExecutionSnapshot|DeleteAgentExecutionSnapshots|SaveSealedNativeSession|StageSealedNativeSessionImport|` +
+	`CreateSessionTurnRecord|CommitSealedSessionTurnFinalization|` +
 	`UpsertRepositoryMonitor|DeleteRepositoryMonitor|CreateMonitorRun|UpdateMonitorRun|UpsertMonitorItem|` +
 	`CreateWorkAction|UpdateWorkAction|CancelWorkActions|MarkWorkActionRetryPending|CreateActionRecord|` +
 	`UpdateActionRecord|CreateReviewRecord|CreateReviewPublishRecord|UpdateReviewPublishRecord|CreateCommandEvent|` +
@@ -45,11 +51,12 @@ const portedWrites = `(AdvanceWriteWatermark|SaveResult|DeleteResult|SavePromptR
 // waiting lists the cases of ported families that set up or check records
 // of a family not ported yet, with the family they wait for.
 var waiting = []string{
-	// Session soul.
-	`lease-clocks/lease_decisions_require_the_request_time$`,
-	// Execution events and memory consolidation runs: each operation's case
-	// checks that a refused operation left none behind.
+	// Memory consolidation runs: each operation's case checks that a refused
+	// operation left none behind.
 	`task-data-fences/every_fence-checking_method_refuses_a_stale_fence(/|$)`,
+	// Outbox persistence (GetOutboxProjection): these write cases observe the
+	// turn's terminal projection.
+	`(write-envelopes|missing-envelopes|maintenance|durability/restart)/(CreateSessionTurnRecord|CommitSealedSessionTurnFinalization)(/|$)`,
 	// Connector custody.
 	`operation-receipts/removing_custody_answers_a_replay_of_its_sealed_result_with_a_conflict$`,
 }
