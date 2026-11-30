@@ -187,7 +187,7 @@ func appendExecutionEvent(
 		RETURNING last_seq`, event.Namespace, event.StreamType, event.StreamID).Scan(&event.Seq); err != nil {
 		return appendedEvent{}, fmt.Errorf("assign an execution event sequence: %w", err)
 	}
-	event.ID = fmt.Sprintf("%s/%s/%s/%d", event.Namespace, event.StreamType, event.StreamID, event.Seq)
+	event.ID = executionEventID(event.Namespace, event.StreamType, event.StreamID, event.Seq)
 	var sessionSeq int64
 	if event.SessionName != "" {
 		if err := tx.QueryRow(ctx, `INSERT INTO execution_event_session_sequences (namespace, session_name, latest_seq)
@@ -210,6 +210,20 @@ func appendExecutionEvent(
 	}
 	return appendedEvent{Event: &event, Appended: true}, nil
 }
+
+// executionEventID returns the ID of a stream's event at seq: the stream's
+// namespace, type and ID and the sequence, joined by slashes as in the SQLite
+// engine. A slash or percent sign inside a part is percent-encoded, so two
+// streams never share an ID, which keys the event in the dataset. Parts
+// without either, such as Kubernetes names, give the SQLite engine's IDs.
+func executionEventID(namespace, streamType, streamID string, seq int64) string {
+	return fmt.Sprintf("%s/%s/%s/%d",
+		eventIDPart.Replace(namespace), eventIDPart.Replace(streamType), eventIDPart.Replace(streamID), seq)
+}
+
+// eventIDPart percent-encodes the characters that would make a joined event
+// ID ambiguous.
+var eventIDPart = strings.NewReplacer("%", "%25", "/", "%2F")
 
 // recordExecutionEventUsage records the usage observation a new event
 // carries, in the append's transaction. Usage records are not served yet, so

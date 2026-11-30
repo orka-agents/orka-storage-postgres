@@ -294,3 +294,22 @@ func TestLatestSequencesSpanBatches(t *testing.T) {
 	require.EqualValues(t, 2, heads["stream-299"])
 	require.Zero(t, heads["stream-150"])
 }
+
+// Event IDs join the stream's namespace, type and ID and the sequence with
+// slashes, as in the SQLite engine. A slash or percent sign inside a part is
+// percent-encoded, so streams whose parts would join to the same text still
+// get distinct IDs, and the ID stays a key of the dataset.
+func TestExecutionEventIDsAreDistinctPerStream(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	require.Equal(t, namespace+"/task/stream-a/1", appendEvent(t, store, epoch, executionEvent("stream-a", "")).ID)
+	for _, c := range []struct{ namespace, stream, id string }{
+		{"a", "b/task/c", "a/task/b%2Ftask%2Fc/1"},
+		{"a/task/b", "c", "a%2Ftask%2Fb/task/c/1"},
+		{"a", "b%2Ftask%2Fc", "a/task/b%252Ftask%252Fc/1"},
+	} {
+		event := executionEvent(c.stream, "")
+		event.Namespace = c.namespace
+		require.Equal(t, c.id, appendEvent(t, store, epoch, event).ID, "namespace %q, stream %q", c.namespace, c.stream)
+	}
+}
