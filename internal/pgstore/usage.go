@@ -552,14 +552,19 @@ func (s *Store) PruneUsage(ctx context.Context, before time.Time) error {
 	return err
 }
 
-// usagePruneLock locks every table a prune reads against writes. A prune
-// reads them across every namespace, so under serializable isolation each
-// usage write it overlaps with could refuse it, and a steady stream of
-// recordings could refuse every attempt. Taken before the prune's snapshot,
-// the lock lets the writes in progress finish first and holds new ones until
-// the prune commits. SHARE ROW EXCLUSIVE also orders two prunes.
+// usagePruneLock locks every table a prune reads against every other
+// transaction, readers included. A prune reads them across every namespace,
+// so under serializable isolation each usage write it overlaps with could
+// refuse it, and a steady stream of recordings could refuse every attempt.
+// A write that only reads them can refuse it too: a replay that finds its
+// usage recorded reads the rows the prune deletes and then commits its
+// operation receipt, which the prune's own receipt check may have read.
+// Taken before the prune's snapshot, the lock lets the transactions in
+// progress on these tables finish first and holds new ones until the prune
+// commits, so none of them commits while the prune runs. It also orders two
+// prunes. Reads of usage wait while a prune runs.
 const usagePruneLock = `LOCK TABLE usage_observations, usage_pr_links, usage_pull_requests, usage_tasks,
-	usage_work_requests IN SHARE ROW EXCLUSIVE MODE`
+	usage_work_requests IN ACCESS EXCLUSIVE MODE`
 
 const usagePruneWorks = `DELETE FROM usage_work_requests w WHERE w.started_at < $1
 	AND NOT EXISTS (SELECT 1 FROM usage_tasks t WHERE t.namespace = w.namespace AND t.namespace_uid = w.namespace_uid

@@ -1,6 +1,8 @@
 package pgstore_test
 
 import (
+	"crypto/rand"
+	"encoding/base64"
 	"testing"
 	"time"
 
@@ -277,4 +279,34 @@ func TestSessionTurnAndDeletionAreOrdered(t *testing.T) {
 	release()
 	require.NoError(t, <-created)
 	require.ErrorIs(t, <-deleted, storagev1.ErrConflict)
+}
+
+// longIdentifier returns a random identifier of the longest length the
+// contract allows, which PostgreSQL cannot compress.
+func longIdentifier(t *testing.T) string {
+	t.Helper()
+	random := make([]byte, storagev1.MaxControlIdentifierBytes*3/4)
+	_, err := rand.Read(random)
+	require.NoError(t, err)
+	return base64.RawURLEncoding.EncodeToString(random)
+}
+
+// A turn takes the longest key the contract allows: a Session UID, Task UID
+// and prompt ID of 1,024 bytes each, more together than a B-tree entry
+// holds. Its canonical ID alone keys it.
+func TestASessionTurnTakesTheLongestKey(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "long")
+	request := turnRequest(epoch, "long")
+	request.Turn.Key = storagev1.SessionTurnKey{
+		SessionUID: longIdentifier(t), LeaseGeneration: 1, TaskUID: longIdentifier(t), Attempt: 1, PromptID: longIdentifier(t),
+	}
+	require.NoError(t, store.AcquireLock(writeContext(t, store, epoch, "AcquireLock"),
+		namespace, "long", "long-task", request.Turn.Key.TaskUID, requestTime))
+	for range 2 {
+		turn, err := store.CreateSessionTurnRecord(writeContext(t, store, epoch, "CreateSessionTurnRecord"), request)
+		require.NoError(t, err)
+		require.Equal(t, request.Turn.Key, turn.Key)
+	}
 }

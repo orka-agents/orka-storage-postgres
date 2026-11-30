@@ -42,15 +42,19 @@ CREATE TABLE native_session_snapshots (
 -- native_session_operations records each named native operation of a
 -- Session: kind 'capture' for SaveSealedNativeSession and 'import' for
 -- StageSealedNativeSessionImport, whose receipt it keeps as JSON. A repeated
--- operation is judged against its request digest.
+-- operation is judged against its request digest. The key holds the SHA-256
+-- of the operation ID instead of the ID: the namespace, Session name and
+-- operation ID may each be 1,024 bytes, more together than a B-tree entry
+-- holds. A lookup also compares the ID itself.
 CREATE TABLE native_session_operations (
 	namespace text COLLATE "C" NOT NULL,
 	session_name text COLLATE "C" NOT NULL,
 	kind text COLLATE "C" NOT NULL CHECK (kind IN ('capture', 'import')),
+	operation_key bytea NOT NULL CHECK (octet_length(operation_key) = 32),
 	operation_id text COLLATE "C" NOT NULL,
 	request_digest text COLLATE "C" NOT NULL,
 	receipt bytea NOT NULL,
-	PRIMARY KEY (namespace, session_name, kind, operation_id),
+	PRIMARY KEY (namespace, session_name, kind, operation_key),
 	FOREIGN KEY (namespace, session_name) REFERENCES sessions (namespace, name) ON DELETE CASCADE
 );
 
