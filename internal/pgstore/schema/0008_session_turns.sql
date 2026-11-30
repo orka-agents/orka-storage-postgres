@@ -2,11 +2,13 @@
 -- and the native state each finalization bound.
 
 -- session_turns holds one row per SessionTurn. id is the canonical ID of the
--- turn's key, so a key names at most one turn. A turn is created and
--- finalized while its Session's row is locked, so its transcript additions
--- and the Session's counters change together. Session deletion refuses a
--- Session with an open or publication-backed turn and removes the rest.
--- The publication receipt is kept as JSON exactly as Orka sent it.
+-- turn's key, a SHA-256 of its fields, so a key names at most one turn and
+-- the key's fields, up to 1,024 bytes each, need no index of their own. A
+-- turn is created and finalized while its Session's row is locked, so its
+-- transcript additions and the Session's counters change together. Session
+-- deletion refuses a Session with an open or publication-backed turn and
+-- removes the rest. The publication receipt is kept as JSON exactly as Orka
+-- sent it.
 CREATE TABLE session_turns (
 	id text COLLATE "C" PRIMARY KEY,
 	namespace text COLLATE "C" NOT NULL,
@@ -35,13 +37,13 @@ CREATE TABLE session_turns (
 	created_at orka_time NOT NULL,
 	finalized_at orka_time,
 	updated_at orka_time NOT NULL,
-	UNIQUE (session_uid, lease_generation, task_uid, attempt, prompt_id),
 	FOREIGN KEY (namespace, session_name) REFERENCES sessions (namespace, name) ON DELETE RESTRICT,
 	CHECK ((state = 'Open' AND terminal_kind = '' AND finalization_digest = '' AND finalized_at IS NULL)
 		OR (state = 'Finalized' AND terminal_kind <> '' AND finalization_digest <> '' AND finalized_at IS NOT NULL))
 );
 
 CREATE INDEX session_turns_session ON session_turns (namespace, session_name, state);
+CREATE INDEX session_turns_session_uid ON session_turns (session_uid);
 CREATE INDEX session_turns_task ON session_turns (task_uid);
 
 -- native_session_finalizations records the native state digest a turn's
