@@ -21,6 +21,10 @@ var ported = []string{
 	`(artifacts|artifact-write-order)(/|$)`,
 	// Sessions: records, transcripts, locks, chat turns and lease clocks.
 	`(sessions|session-locks|chat-turns|lease-clocks)(/|$)`,
+	// Repository monitors: monitors, runs, items, work actions and the
+	// workflow records they own.
+	`repository-monitors(/|$)`,
+	`concurrency/a_work_action_completed_while_it_is_parked_for_retry_stays_completed$`,
 	// The write-catalog cases of the ported writes.
 	`(write-envelopes|missing-envelopes|maintenance|durability/restart)/` + portedWrites + `(/|$)`,
 }
@@ -31,7 +35,12 @@ const portedWrites = `(AdvanceWriteWatermark|SaveResult|DeleteResult|SavePromptR
 	`RevokeTaskJob|DeleteTaskJobRevocations|SaveArtifact|DeleteArtifacts|` +
 	`CreateSession|DeleteSession|AcquireLock|ReleaseLock|IsLocked|AppendMessages|AppendMessagesWithLock|` +
 	`UpdateTokenCounts|UpdateTokenCountsWithLock|ReleaseLockWithTokenUsage|AcquireChatTurn|ReleaseChatTurn|` +
-	`CommitSessionTurn)`
+	`CommitSessionTurn|` +
+	`UpsertRepositoryMonitor|DeleteRepositoryMonitor|CreateMonitorRun|UpdateMonitorRun|UpsertMonitorItem|` +
+	`CreateWorkAction|UpdateWorkAction|CancelWorkActions|MarkWorkActionRetryPending|CreateActionRecord|` +
+	`UpdateActionRecord|CreateReviewRecord|CreateReviewPublishRecord|UpdateReviewPublishRecord|CreateCommandEvent|` +
+	`UpdateCommandEvent|CreateImplementationJob|UpdateImplementationJob|CreateGitHubMutationRecord|` +
+	`UpdateGitHubMutationRecord|CreateRepairJob|UpdateRepairJob|CreateMonitorEvent)`
 
 // waiting lists the cases of ported families that set up or check records
 // of a family not ported yet, with the family they wait for.

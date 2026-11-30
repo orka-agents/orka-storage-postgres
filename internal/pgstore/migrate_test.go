@@ -21,9 +21,10 @@ import (
 // released. A released file never changes, because datasets record the
 // digest of every file applied to them; a change is a new file.
 var releasedSchemaFiles = map[string]string{
-	"0001_foundation.sql": "f6bc85cac05436788ee70bc44ceb003e574145b94281284461532b2854ddf0b4",
-	"0002_task_data.sql":  "698a603c040d7ef0fc7f854dbd037ca4f2f2f0e87092a87f73a0d859bf543d92",
-	"0003_sessions.sql":   "306df5451c2634a91029e0ebe61a8f9fb77632258fd5db17ccee86a600f664fa",
+	"0001_foundation.sql":          "f6bc85cac05436788ee70bc44ceb003e574145b94281284461532b2854ddf0b4",
+	"0002_task_data.sql":           "698a603c040d7ef0fc7f854dbd037ca4f2f2f0e87092a87f73a0d859bf543d92",
+	"0003_sessions.sql":            "306df5451c2634a91029e0ebe61a8f9fb77632258fd5db17ccee86a600f664fa",
+	"0004_repository_monitors.sql": "b99d434e342104a282f1851456de14ac3bca84a54dda60848f373aebc2bcc8aa",
 }
 
 func TestReleasedSchemaFilesNeverChange(t *testing.T) {
