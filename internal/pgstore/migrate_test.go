@@ -21,14 +21,15 @@ import (
 // released. A released file never changes, because datasets record the
 // digest of every file applied to them; a change is a new file.
 var releasedSchemaFiles = map[string]string{
-	"0001_foundation.sql":       "f6bc85cac05436788ee70bc44ceb003e574145b94281284461532b2854ddf0b4",
-	"0002_task_data.sql":        "698a603c040d7ef0fc7f854dbd037ca4f2f2f0e87092a87f73a0d859bf543d92",
-	"0003_sessions.sql":         "306df5451c2634a91029e0ebe61a8f9fb77632258fd5db17ccee86a600f664fa",
-	"0004_execution_events.sql": "4a5ea4b633e38f50f1c869a4f3690a992b95795e92eb2e59b57de0c889dbab56",
-	"0005_usage.sql":            "d273f2efdcc52cb0dbff45b6c8a3c695681c1a37f539496ed45cce919a52afca",
-	"0006_session_control.sql":  "2ac5a1fae8804fa9c93410cf2da6da65c3b94cb4a2f7456780ac42c9c390fe75",
-	"0007_sealed_records.sql":   "e9660b3b7585d2adfef336eeb1b17b4d31a96e599c8c134ba0276070306d5328",
-	"0008_session_turns.sql":    "e493d349ccae978b65142ee0336067be3576f2f5de555a9cf641df9483e5502d",
+	"0001_foundation.sql":          "f6bc85cac05436788ee70bc44ceb003e574145b94281284461532b2854ddf0b4",
+	"0002_task_data.sql":           "698a603c040d7ef0fc7f854dbd037ca4f2f2f0e87092a87f73a0d859bf543d92",
+	"0003_sessions.sql":            "306df5451c2634a91029e0ebe61a8f9fb77632258fd5db17ccee86a600f664fa",
+	"0004_execution_events.sql":    "4a5ea4b633e38f50f1c869a4f3690a992b95795e92eb2e59b57de0c889dbab56",
+	"0005_usage.sql":               "d273f2efdcc52cb0dbff45b6c8a3c695681c1a37f539496ed45cce919a52afca",
+	"0006_session_control.sql":     "2ac5a1fae8804fa9c93410cf2da6da65c3b94cb4a2f7456780ac42c9c390fe75",
+	"0007_sealed_records.sql":      "e9660b3b7585d2adfef336eeb1b17b4d31a96e599c8c134ba0276070306d5328",
+	"0008_session_turns.sql":       "e493d349ccae978b65142ee0336067be3576f2f5de555a9cf641df9483e5502d",
+	"0009_repository_monitors.sql": "b99d434e342104a282f1851456de14ac3bca84a54dda60848f373aebc2bcc8aa",
 }
 
 func TestReleasedSchemaFilesNeverChange(t *testing.T) {

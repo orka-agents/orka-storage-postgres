@@ -17,7 +17,6 @@ var unimplementedMethods = []string{
 	"ArchiveMemoryProposal",
 	"BeginMemoryConsolidationRun",
 	"BindPatchProposalPublicationEvidence",
-	"CancelWorkActions",
 	"ClaimNextGatewayDelivery",
 	"ClaimNextGatewayEvent",
 	"ClaimOutboxProjectionRecords",
@@ -30,28 +29,17 @@ var unimplementedMethods = []string{
 	"CompleteScanTaskIngestion",
 	"ConsumeSealedConnectorCompletion",
 	"ConsumeSealedConnectorConsent",
-	"CountImplementationJobs",
 	"CountUnsettledOutboxProjections",
 	"CreateAHPToken",
-	"CreateActionRecord",
 	"CreateAuthSession",
-	"CreateCommandEvent",
 	"CreateDroppedFinding",
 	"CreateGatewayDelivery",
-	"CreateGitHubMutationRecord",
-	"CreateImplementationJob",
 	"CreateMemory",
 	"CreateMemoryProposal",
-	"CreateMonitorEvent",
-	"CreateMonitorRun",
 	"CreatePatchProposal",
-	"CreateRepairJob",
-	"CreateReviewPublishRecord",
-	"CreateReviewRecord",
 	"CreateScanRun",
 	"CreateSealedConnectorCompletion",
 	"CreateSealedConnectorConsent",
-	"CreateWorkAction",
 	"DeferGatewayEventProjection",
 	"DeleteAHPChannelStates",
 	"DeleteAHPRecord",
@@ -62,7 +50,6 @@ var unimplementedMethods = []string{
 	"DeleteConnectorCredential",
 	"DeleteGatewayTaskCleanupReceipt",
 	"DeleteMemory",
-	"DeleteRepositoryMonitor",
 	"EnqueueGatewayMessage",
 	"EnqueueOutboxProjectionRecord",
 	"ExpireGatewayEvent",
@@ -74,9 +61,7 @@ var unimplementedMethods = []string{
 	"GetAHPServerSeq",
 	"GetAHPSession",
 	"GetAHPTokenByHash",
-	"GetActionRecord",
 	"GetAuthSessionByHash",
-	"GetCommandEvent",
 	"GetFinding",
 	"GetFindingCounts",
 	"GetGatewayDelivery",
@@ -86,52 +71,33 @@ var unimplementedMethods = []string{
 	"GetGatewayMessageBudget",
 	"GetGatewayQueueStats",
 	"GetGatewayTaskCleanupReceipt",
-	"GetGitHubMutationRecord",
-	"GetImplementationJob",
 	"GetLatestThreatModel",
 	"GetMemory",
 	"GetMemoryConsolidationCursor",
 	"GetMemoryConsolidationRun",
 	"GetMemoryProposal",
-	"GetMonitorItem",
-	"GetMonitorRun",
 	"GetOutboxProjection",
-	"GetRepairJob",
-	"GetRepositoryMonitor",
-	"GetReviewPublishRecord",
-	"GetReviewRecord",
 	"GetReviewSlice",
 	"GetScanRun",
 	"GetScanTaskIngestion",
 	"GetSealedConnectorCompletion",
 	"GetSealedConnectorCredential",
-	"GetWorkAction",
 	"HasGatewayTaskTombstone",
 	"ListAHPChannels",
 	"ListAHPRecords",
 	"ListAHPSessions",
 	"ListAHPTokens",
-	"ListActionRecords",
 	"ListActiveScanRuns",
-	"ListCommandEvents",
 	"ListDroppedFindings",
 	"ListFindings",
 	"ListGatewayDeliveries",
 	"ListGatewayEvents",
 	"ListGatewaySessionCleanupCandidates",
 	"ListGatewayTaskCleanupReceipts",
-	"ListGitHubMutationRecords",
-	"ListImplementationJobs",
 	"ListMemories",
 	"ListMemoryConsolidationSessions",
 	"ListMemoryProposals",
-	"ListMonitorEvents",
-	"ListMonitorItems",
-	"ListMonitorRuns",
 	"ListPatchProposals",
-	"ListRepairJobs",
-	"ListReviewPublishRecords",
-	"ListReviewRecords",
 	"ListReviewSlices",
 	"ListScanRuns",
 	"ListScanRunsPendingCancellation",
@@ -139,14 +105,12 @@ var unimplementedMethods = []string{
 	"ListSealedConnectorConsents",
 	"ListSealedConnectorCredentials",
 	"ListSealedRetiredConnectorCredentials",
-	"ListWorkActions",
 	"MaintainGatewayRecords",
 	"MarkExpiredGatewayEventDeadLettered",
 	"MarkFindingDuplicate",
 	"MarkGatewayDeliveryDelivered",
 	"MarkGatewayDeliveryTerminal",
 	"MarkGatewayEventTaskCreated",
-	"MarkWorkActionRetryPending",
 	"PreviewScanTaskIngestion",
 	"ProjectGatewayTerminal",
 	"PutAHPClient",
@@ -175,23 +139,13 @@ var unimplementedMethods = []string{
 	"SetMemoryDisabled",
 	"ShredConnectorCredential",
 	"TombstoneConnectorCustody",
-	"UpdateActionRecord",
-	"UpdateCommandEvent",
 	"UpdateFindingState",
-	"UpdateGitHubMutationRecord",
-	"UpdateImplementationJob",
 	"UpdateMemory",
-	"UpdateMonitorRun",
 	"UpdatePatchProposal",
-	"UpdateRepairJob",
-	"UpdateReviewPublishRecord",
 	"UpdateReviewSliceStatus",
 	"UpdateScanRun",
-	"UpdateWorkAction",
 	"UpsertFinding",
-	"UpsertMonitorItem",
 	"UpsertObservedFinding",
-	"UpsertRepositoryMonitor",
 	"UpsertReviewSlice",
 }
 
@@ -228,12 +182,6 @@ func (s *Store) BeginMemoryConsolidationRun(context.Context, *storagev1.MemoryCo
 // BindPatchProposalPublicationEvidence is not implemented yet.
 func (s *Store) BindPatchProposalPublicationEvidence(context.Context, *storagev1.PatchProposal) (err error) {
 	err = unimplemented("BindPatchProposalPublicationEvidence")
-	return
-}
-
-// CancelWorkActions is not implemented yet.
-func (s *Store) CancelWorkActions(context.Context, string, string, string, int64, string, string) (r0 int, err error) {
-	err = unimplemented("CancelWorkActions")
 	return
 }
 
@@ -309,12 +257,6 @@ func (s *Store) ConsumeSealedConnectorConsent(context.Context, string, time.Time
 	return
 }
 
-// CountImplementationJobs is not implemented yet.
-func (s *Store) CountImplementationJobs(context.Context, storagev1.ImplementationJobFilter) (r0 int, err error) {
-	err = unimplemented("CountImplementationJobs")
-	return
-}
-
 // CountUnsettledOutboxProjections is not implemented yet.
 func (s *Store) CountUnsettledOutboxProjections(context.Context) (r0 int64, err error) {
 	err = unimplemented("CountUnsettledOutboxProjections")
@@ -327,21 +269,9 @@ func (s *Store) CreateAHPToken(context.Context, storagev1.AHPToken) (err error) 
 	return
 }
 
-// CreateActionRecord is not implemented yet.
-func (s *Store) CreateActionRecord(context.Context, *storagev1.ActionRecord) (err error) {
-	err = unimplemented("CreateActionRecord")
-	return
-}
-
 // CreateAuthSession is not implemented yet.
 func (s *Store) CreateAuthSession(context.Context, storagev1.AuthSession) (err error) {
 	err = unimplemented("CreateAuthSession")
-	return
-}
-
-// CreateCommandEvent is not implemented yet.
-func (s *Store) CreateCommandEvent(context.Context, *storagev1.CommandEvent) (err error) {
-	err = unimplemented("CreateCommandEvent")
 	return
 }
 
@@ -357,18 +287,6 @@ func (s *Store) CreateGatewayDelivery(context.Context, *storagev1.GatewayDeliver
 	return
 }
 
-// CreateGitHubMutationRecord is not implemented yet.
-func (s *Store) CreateGitHubMutationRecord(context.Context, *storagev1.GitHubMutationRecord) (err error) {
-	err = unimplemented("CreateGitHubMutationRecord")
-	return
-}
-
-// CreateImplementationJob is not implemented yet.
-func (s *Store) CreateImplementationJob(context.Context, *storagev1.ImplementationJob) (err error) {
-	err = unimplemented("CreateImplementationJob")
-	return
-}
-
 // CreateMemory is not implemented yet.
 func (s *Store) CreateMemory(context.Context, *storagev1.Memory) (err error) {
 	err = unimplemented("CreateMemory")
@@ -381,39 +299,9 @@ func (s *Store) CreateMemoryProposal(context.Context, *storagev1.MemoryProposal)
 	return
 }
 
-// CreateMonitorEvent is not implemented yet.
-func (s *Store) CreateMonitorEvent(context.Context, *storagev1.MonitorEvent) (err error) {
-	err = unimplemented("CreateMonitorEvent")
-	return
-}
-
-// CreateMonitorRun is not implemented yet.
-func (s *Store) CreateMonitorRun(context.Context, *storagev1.MonitorRun) (err error) {
-	err = unimplemented("CreateMonitorRun")
-	return
-}
-
 // CreatePatchProposal is not implemented yet.
 func (s *Store) CreatePatchProposal(context.Context, *storagev1.PatchProposal) (err error) {
 	err = unimplemented("CreatePatchProposal")
-	return
-}
-
-// CreateRepairJob is not implemented yet.
-func (s *Store) CreateRepairJob(context.Context, *storagev1.RepairJob) (err error) {
-	err = unimplemented("CreateRepairJob")
-	return
-}
-
-// CreateReviewPublishRecord is not implemented yet.
-func (s *Store) CreateReviewPublishRecord(context.Context, *storagev1.ReviewPublishRecord) (err error) {
-	err = unimplemented("CreateReviewPublishRecord")
-	return
-}
-
-// CreateReviewRecord is not implemented yet.
-func (s *Store) CreateReviewRecord(context.Context, *storagev1.ReviewRecord) (err error) {
-	err = unimplemented("CreateReviewRecord")
 	return
 }
 
@@ -432,12 +320,6 @@ func (s *Store) CreateSealedConnectorCompletion(context.Context, storagev1.Creat
 // CreateSealedConnectorConsent is not implemented yet.
 func (s *Store) CreateSealedConnectorConsent(context.Context, storagev1.CreateSealedConnectorConsentRequest) (err error) {
 	err = unimplemented("CreateSealedConnectorConsent")
-	return
-}
-
-// CreateWorkAction is not implemented yet.
-func (s *Store) CreateWorkAction(context.Context, *storagev1.WorkAction) (err error) {
-	err = unimplemented("CreateWorkAction")
 	return
 }
 
@@ -498,12 +380,6 @@ func (s *Store) DeleteGatewayTaskCleanupReceipt(context.Context, string, string,
 // DeleteMemory is not implemented yet.
 func (s *Store) DeleteMemory(context.Context, string, string) (err error) {
 	err = unimplemented("DeleteMemory")
-	return
-}
-
-// DeleteRepositoryMonitor is not implemented yet.
-func (s *Store) DeleteRepositoryMonitor(context.Context, string, string) (err error) {
-	err = unimplemented("DeleteRepositoryMonitor")
 	return
 }
 
@@ -573,21 +449,9 @@ func (s *Store) GetAHPTokenByHash(context.Context, string) (r0 storagev1.AHPToke
 	return
 }
 
-// GetActionRecord is not implemented yet.
-func (s *Store) GetActionRecord(context.Context, string, string) (r0 *storagev1.ActionRecord, err error) {
-	err = unimplemented("GetActionRecord")
-	return
-}
-
 // GetAuthSessionByHash is not implemented yet.
 func (s *Store) GetAuthSessionByHash(context.Context, string) (r0 storagev1.AuthSession, err error) {
 	err = unimplemented("GetAuthSessionByHash")
-	return
-}
-
-// GetCommandEvent is not implemented yet.
-func (s *Store) GetCommandEvent(context.Context, string, string) (r0 *storagev1.CommandEvent, err error) {
-	err = unimplemented("GetCommandEvent")
 	return
 }
 
@@ -645,18 +509,6 @@ func (s *Store) GetGatewayTaskCleanupReceipt(context.Context, string, string, st
 	return
 }
 
-// GetGitHubMutationRecord is not implemented yet.
-func (s *Store) GetGitHubMutationRecord(context.Context, string, string) (r0 *storagev1.GitHubMutationRecord, err error) {
-	err = unimplemented("GetGitHubMutationRecord")
-	return
-}
-
-// GetImplementationJob is not implemented yet.
-func (s *Store) GetImplementationJob(context.Context, string, string) (r0 *storagev1.ImplementationJob, err error) {
-	err = unimplemented("GetImplementationJob")
-	return
-}
-
 // GetLatestThreatModel is not implemented yet.
 func (s *Store) GetLatestThreatModel(context.Context, string, string) (r0 *storagev1.ThreatModel, err error) {
 	err = unimplemented("GetLatestThreatModel")
@@ -687,45 +539,9 @@ func (s *Store) GetMemoryProposal(context.Context, string, string) (r0 *storagev
 	return
 }
 
-// GetMonitorItem is not implemented yet.
-func (s *Store) GetMonitorItem(context.Context, string, string, string, string) (r0 *storagev1.MonitorItem, err error) {
-	err = unimplemented("GetMonitorItem")
-	return
-}
-
-// GetMonitorRun is not implemented yet.
-func (s *Store) GetMonitorRun(context.Context, string, string) (r0 *storagev1.MonitorRun, err error) {
-	err = unimplemented("GetMonitorRun")
-	return
-}
-
 // GetOutboxProjection is not implemented yet.
 func (s *Store) GetOutboxProjection(context.Context, string) (r0 *storagev1.OutboxProjection, err error) {
 	err = unimplemented("GetOutboxProjection")
-	return
-}
-
-// GetRepairJob is not implemented yet.
-func (s *Store) GetRepairJob(context.Context, string, string) (r0 *storagev1.RepairJob, err error) {
-	err = unimplemented("GetRepairJob")
-	return
-}
-
-// GetRepositoryMonitor is not implemented yet.
-func (s *Store) GetRepositoryMonitor(context.Context, string, string) (r0 *storagev1.RepositoryMonitorRecord, err error) {
-	err = unimplemented("GetRepositoryMonitor")
-	return
-}
-
-// GetReviewPublishRecord is not implemented yet.
-func (s *Store) GetReviewPublishRecord(context.Context, string, string) (r0 *storagev1.ReviewPublishRecord, err error) {
-	err = unimplemented("GetReviewPublishRecord")
-	return
-}
-
-// GetReviewRecord is not implemented yet.
-func (s *Store) GetReviewRecord(context.Context, string, string) (r0 *storagev1.ReviewRecord, err error) {
-	err = unimplemented("GetReviewRecord")
 	return
 }
 
@@ -759,12 +575,6 @@ func (s *Store) GetSealedConnectorCredential(context.Context, string) (r0 *stora
 	return
 }
 
-// GetWorkAction is not implemented yet.
-func (s *Store) GetWorkAction(context.Context, string, string) (r0 *storagev1.WorkAction, err error) {
-	err = unimplemented("GetWorkAction")
-	return
-}
-
 // HasGatewayTaskTombstone is not implemented yet.
 func (s *Store) HasGatewayTaskTombstone(context.Context, string, string, string) (r0 bool, err error) {
 	err = unimplemented("HasGatewayTaskTombstone")
@@ -795,21 +605,9 @@ func (s *Store) ListAHPTokens(context.Context, string) (r0 []storagev1.AHPToken,
 	return
 }
 
-// ListActionRecords is not implemented yet.
-func (s *Store) ListActionRecords(context.Context, storagev1.ActionRecordFilter) (r0 []storagev1.ActionRecord, r1 string, err error) {
-	err = unimplemented("ListActionRecords")
-	return
-}
-
 // ListActiveScanRuns is not implemented yet.
 func (s *Store) ListActiveScanRuns(context.Context, string, string) (r0 []storagev1.ScanRun, err error) {
 	err = unimplemented("ListActiveScanRuns")
-	return
-}
-
-// ListCommandEvents is not implemented yet.
-func (s *Store) ListCommandEvents(context.Context, storagev1.CommandEventFilter) (r0 []storagev1.CommandEvent, r1 string, err error) {
-	err = unimplemented("ListCommandEvents")
 	return
 }
 
@@ -849,18 +647,6 @@ func (s *Store) ListGatewayTaskCleanupReceipts(context.Context, storagev1.Gatewa
 	return
 }
 
-// ListGitHubMutationRecords is not implemented yet.
-func (s *Store) ListGitHubMutationRecords(context.Context, storagev1.GitHubMutationRecordFilter) (r0 []storagev1.GitHubMutationRecord, r1 string, err error) {
-	err = unimplemented("ListGitHubMutationRecords")
-	return
-}
-
-// ListImplementationJobs is not implemented yet.
-func (s *Store) ListImplementationJobs(context.Context, storagev1.ImplementationJobFilter) (r0 []storagev1.ImplementationJob, r1 string, err error) {
-	err = unimplemented("ListImplementationJobs")
-	return
-}
-
 // ListMemories is not implemented yet.
 func (s *Store) ListMemories(context.Context, storagev1.MemoryFilter) (r0 []storagev1.Memory, err error) {
 	err = unimplemented("ListMemories")
@@ -879,45 +665,9 @@ func (s *Store) ListMemoryProposals(context.Context, storagev1.MemoryProposalFil
 	return
 }
 
-// ListMonitorEvents is not implemented yet.
-func (s *Store) ListMonitorEvents(context.Context, storagev1.MonitorEventFilter) (r0 []storagev1.MonitorEvent, r1 string, err error) {
-	err = unimplemented("ListMonitorEvents")
-	return
-}
-
-// ListMonitorItems is not implemented yet.
-func (s *Store) ListMonitorItems(context.Context, storagev1.MonitorItemFilter) (r0 []storagev1.MonitorItem, r1 string, err error) {
-	err = unimplemented("ListMonitorItems")
-	return
-}
-
-// ListMonitorRuns is not implemented yet.
-func (s *Store) ListMonitorRuns(context.Context, storagev1.MonitorRunFilter) (r0 []storagev1.MonitorRun, r1 string, err error) {
-	err = unimplemented("ListMonitorRuns")
-	return
-}
-
 // ListPatchProposals is not implemented yet.
 func (s *Store) ListPatchProposals(context.Context, string, string) (r0 []storagev1.PatchProposal, err error) {
 	err = unimplemented("ListPatchProposals")
-	return
-}
-
-// ListRepairJobs is not implemented yet.
-func (s *Store) ListRepairJobs(context.Context, storagev1.RepairJobFilter) (r0 []storagev1.RepairJob, r1 string, err error) {
-	err = unimplemented("ListRepairJobs")
-	return
-}
-
-// ListReviewPublishRecords is not implemented yet.
-func (s *Store) ListReviewPublishRecords(context.Context, storagev1.ReviewPublishRecordFilter) (r0 []storagev1.ReviewPublishRecord, r1 string, err error) {
-	err = unimplemented("ListReviewPublishRecords")
-	return
-}
-
-// ListReviewRecords is not implemented yet.
-func (s *Store) ListReviewRecords(context.Context, storagev1.ReviewRecordFilter) (r0 []storagev1.ReviewRecord, r1 string, err error) {
-	err = unimplemented("ListReviewRecords")
 	return
 }
 
@@ -963,12 +713,6 @@ func (s *Store) ListSealedRetiredConnectorCredentials(context.Context, string, i
 	return
 }
 
-// ListWorkActions is not implemented yet.
-func (s *Store) ListWorkActions(context.Context, storagev1.WorkActionFilter) (r0 []storagev1.WorkAction, r1 string, err error) {
-	err = unimplemented("ListWorkActions")
-	return
-}
-
 // MaintainGatewayRecords is not implemented yet.
 func (s *Store) MaintainGatewayRecords(context.Context, string, time.Time, time.Time) (r0 storagev1.GatewayMaintenanceResult, err error) {
 	err = unimplemented("MaintainGatewayRecords")
@@ -1002,12 +746,6 @@ func (s *Store) MarkGatewayDeliveryTerminal(context.Context, string, string, str
 // MarkGatewayEventTaskCreated is not implemented yet.
 func (s *Store) MarkGatewayEventTaskCreated(context.Context, string, string, string, string, string, time.Time) (err error) {
 	err = unimplemented("MarkGatewayEventTaskCreated")
-	return
-}
-
-// MarkWorkActionRetryPending is not implemented yet.
-func (s *Store) MarkWorkActionRetryPending(context.Context, storagev1.MarkWorkActionRetryPendingRequest) (r0 bool, err error) {
-	err = unimplemented("MarkWorkActionRetryPending")
 	return
 }
 
@@ -1179,33 +917,9 @@ func (s *Store) TombstoneConnectorCustody(context.Context, string) (err error) {
 	return
 }
 
-// UpdateActionRecord is not implemented yet.
-func (s *Store) UpdateActionRecord(context.Context, *storagev1.ActionRecord) (err error) {
-	err = unimplemented("UpdateActionRecord")
-	return
-}
-
-// UpdateCommandEvent is not implemented yet.
-func (s *Store) UpdateCommandEvent(context.Context, *storagev1.CommandEvent) (err error) {
-	err = unimplemented("UpdateCommandEvent")
-	return
-}
-
 // UpdateFindingState is not implemented yet.
 func (s *Store) UpdateFindingState(context.Context, string, string, string) (err error) {
 	err = unimplemented("UpdateFindingState")
-	return
-}
-
-// UpdateGitHubMutationRecord is not implemented yet.
-func (s *Store) UpdateGitHubMutationRecord(context.Context, *storagev1.GitHubMutationRecord) (err error) {
-	err = unimplemented("UpdateGitHubMutationRecord")
-	return
-}
-
-// UpdateImplementationJob is not implemented yet.
-func (s *Store) UpdateImplementationJob(context.Context, *storagev1.ImplementationJob) (err error) {
-	err = unimplemented("UpdateImplementationJob")
 	return
 }
 
@@ -1215,27 +929,9 @@ func (s *Store) UpdateMemory(context.Context, *storagev1.Memory) (err error) {
 	return
 }
 
-// UpdateMonitorRun is not implemented yet.
-func (s *Store) UpdateMonitorRun(context.Context, *storagev1.MonitorRun) (err error) {
-	err = unimplemented("UpdateMonitorRun")
-	return
-}
-
 // UpdatePatchProposal is not implemented yet.
 func (s *Store) UpdatePatchProposal(context.Context, *storagev1.PatchProposal) (err error) {
 	err = unimplemented("UpdatePatchProposal")
-	return
-}
-
-// UpdateRepairJob is not implemented yet.
-func (s *Store) UpdateRepairJob(context.Context, *storagev1.RepairJob) (err error) {
-	err = unimplemented("UpdateRepairJob")
-	return
-}
-
-// UpdateReviewPublishRecord is not implemented yet.
-func (s *Store) UpdateReviewPublishRecord(context.Context, *storagev1.ReviewPublishRecord) (err error) {
-	err = unimplemented("UpdateReviewPublishRecord")
 	return
 }
 
@@ -1251,33 +947,15 @@ func (s *Store) UpdateScanRun(context.Context, *storagev1.ScanRun) (err error) {
 	return
 }
 
-// UpdateWorkAction is not implemented yet.
-func (s *Store) UpdateWorkAction(context.Context, *storagev1.WorkAction) (err error) {
-	err = unimplemented("UpdateWorkAction")
-	return
-}
-
 // UpsertFinding is not implemented yet.
 func (s *Store) UpsertFinding(context.Context, *storagev1.Finding) (err error) {
 	err = unimplemented("UpsertFinding")
 	return
 }
 
-// UpsertMonitorItem is not implemented yet.
-func (s *Store) UpsertMonitorItem(context.Context, *storagev1.MonitorItem) (err error) {
-	err = unimplemented("UpsertMonitorItem")
-	return
-}
-
 // UpsertObservedFinding is not implemented yet.
 func (s *Store) UpsertObservedFinding(context.Context, *storagev1.Finding) (err error) {
 	err = unimplemented("UpsertObservedFinding")
-	return
-}
-
-// UpsertRepositoryMonitor is not implemented yet.
-func (s *Store) UpsertRepositoryMonitor(context.Context, *storagev1.RepositoryMonitorRecord) (err error) {
-	err = unimplemented("UpsertRepositoryMonitor")
 	return
 }
 
