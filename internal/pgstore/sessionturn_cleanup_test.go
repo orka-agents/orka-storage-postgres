@@ -1,0 +1,163 @@
+package pgstore_test
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+
+	storagev1 "github.com/orka-agents/orka/pkg/storage/v1"
+	"github.com/stretchr/testify/require"
+
+	"github.com/orka-agents/orka-storage-postgres/internal/pgstore"
+)
+
+// bindSession binds the Session name to the Session UID of its test turns.
+func bindSession(t *testing.T, store *pgstore.Store, epoch storagev1.ControllerEpochFence, name string) {
+	t.Helper()
+	require.NoError(t, store.BindSessionCleanupIdentity(writeContext(t, store, epoch, "BindSessionCleanupIdentity"),
+		namespace, name, turnKey(name).SessionUID))
+}
+
+func prepareError(t *testing.T, store *pgstore.Store, epoch storagev1.ControllerEpochFence, intent storagev1.SessionCleanupIntent) error {
+	t.Helper()
+	_, err := store.PrepareSessionCleanup(writeContext(t, store, epoch, "PrepareSessionCleanup"), intent)
+	return err
+}
+
+// A cleanup refuses a Session whose turn is open, and a Session with turns
+// whose terminal projections have not settled; this adapter settles none
+// yet.
+func TestCleanupJudgesTheSessionsTurns(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "turned")
+	bindSession(t, store, epoch, "turned")
+	createTurn(t, store, epoch, "turned")
+	intent := cleanupIntent("turned", turnKey("turned").SessionUID)
+	err := prepareError(t, store, epoch, intent)
+	require.ErrorIs(t, err, storagev1.ErrConflict)
+	require.ErrorContains(t, err, "open or not under")
+
+	_, err = finalize(t, store, epoch, finalization(epoch, "turned", "done"))
+	require.NoError(t, err)
+	err = prepareError(t, store, epoch, intent)
+	require.ErrorIs(t, err, storagev1.ErrConflict)
+	require.ErrorContains(t, err, "terminal projections have not settled")
+	_, err = store.GetSessionCleanupIntent(t.Context(), namespace, "turned")
+	require.ErrorIs(t, err, storagev1.ErrNotFound)
+}
+
+// A transcript-only cleanup refuses a Session with turns, and a turn with a
+// malformed outcome marker refuses any cleanup.
+func TestCleanupRefusesUnprovenTurns(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "plain")
+	createTurn(t, store, epoch, "plain")
+	_, err := finalize(t, store, epoch, finalization(epoch, "plain", "done"))
+	require.NoError(t, err)
+	err = prepareError(t, store, epoch, cleanupIntent("plain", ""))
+	require.ErrorIs(t, err, storagev1.ErrConflict)
+	require.ErrorContains(t, err, "open or not under")
+
+	createSession(t, store, epoch, "marked")
+	createTurn(t, store, epoch, "marked")
+	marked := finalization(epoch, "marked", "marked")
+	marked.TerminalKind, marked.TerminalContent = storagev1.SessionTurnOutcomeMarker, "not a JSON marker"
+	_, err = finalize(t, store, epoch, marked)
+	require.NoError(t, err)
+	err = prepareError(t, store, epoch, cleanupIntent("marked", turnKey("marked").SessionUID))
+	require.ErrorIs(t, err, storagev1.ErrConflict)
+	require.ErrorContains(t, err, "malformed outcome marker")
+}
+
+// A turn under the plan's Session UID proves the identity of a Session that
+// was never bound; without one the plan is refused for want of proof.
+func TestATurnProvesAnUnboundSessionIdentity(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "legacy")
+	intent := cleanupIntent("legacy", turnKey("legacy").SessionUID)
+	err := prepareError(t, store, epoch, intent)
+	require.ErrorContains(t, err, "no SessionTurn proof")
+
+	createTurn(t, store, epoch, "legacy")
+	_, err = finalize(t, store, epoch, finalization(epoch, "legacy", "done"))
+	require.NoError(t, err)
+	err = prepareError(t, store, epoch, intent)
+	require.ErrorIs(t, err, storagev1.ErrConflict)
+	require.NotContains(t, err.Error(), "no SessionTurn proof", "the turn proves the identity")
+}
+
+// The cleanup turn listing returns the finalized turns under the plan
+// without their prompts or terminal content, and completion refuses while
+// the turns' projections have not settled.
+func TestCleanupListsTheSessionsTurns(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "turned")
+	bindSession(t, store, epoch, "turned")
+	intent := cleanupIntent("turned", turnKey("turned").SessionUID)
+	prepareCleanup(t, store, epoch, intent)
+	// A turn finalized after the plan, as a racing turn could leave it. A new
+	// turn is refused behind a pending plan, so the plan is set aside while
+	// the turn is created and finalized.
+	execSQL(t, store, `CREATE TABLE parked_intents AS SELECT * FROM session_cleanup_intents`)
+	execSQL(t, store, `DELETE FROM session_cleanup_intents`)
+	turn := createTurn(t, store, epoch, "turned")
+	_, err := finalize(t, store, epoch, finalization(epoch, "turned", "done"))
+	require.NoError(t, err)
+	execSQL(t, store, `INSERT INTO session_cleanup_intents SELECT * FROM parked_intents`)
+
+	turns, err := store.ListSessionCleanupTurns(t.Context(), intent)
+	require.NoError(t, err)
+	require.Len(t, turns, 1)
+	require.Equal(t, turn.ID, turns[0].ID)
+	require.Equal(t, storagev1.SessionTurnFinalized, turns[0].State)
+	require.Empty(t, turns[0].UserPrompt)
+	require.Empty(t, turns[0].TerminalContent)
+
+	require.ErrorIs(t, completeCleanup(t, store, epoch, intent), storagev1.ErrConflict)
+	_, err = store.GetSessionTurn(t.Context(), turn.ID)
+	require.NoError(t, err, "a refused completion keeps the turn")
+}
+
+// A turn cleanup receipt is served only once no turn of its ID remains.
+func TestATurnCleanupReceiptWaitsForTheTurn(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "other")
+	turn := createTurn(t, store, epoch, "other")
+	operationID := "delete-gone"
+	operationDigest := testDigest(operationID)
+	payload := []byte(`{"phase":"Succeeded"}`)
+	deliveredAt := requestTime.Add(time.Hour)
+	receipt := storagev1.SessionTurnCleanupReceipt{
+		Namespace: namespace, SessionName: "gone", OperationID: operationID, OperationDigest: operationDigest,
+		TurnID: turn.ID, Key: turn.Key, PromptAttemptID: turn.PromptAttemptID,
+		TerminalKind: storagev1.SessionTurnAssistantResult, FinalizedAt: requestTime,
+		ProjectionID:   storagev1.CanonicalControlID("outbox", turn.ID, "TaskTerminalStatus"),
+		ProjectionKind: "TaskTerminalStatus", ProjectionDigest: storagev1.CanonicalBytesDigest(payload),
+		AggregateKind: "SessionTurn", AggregateID: turn.ID, Payload: payload,
+		PayloadDigest: storagev1.CanonicalBytesDigest(payload), ProjectionState: storagev1.OutboxProjectionDelivered,
+		DeliveryDigest: testDigest("delivery"), DeliveredAt: &deliveredAt,
+	}
+	require.NoError(t, receipt.Validate(namespace, "gone", turn.ID))
+	encoded, err := json.Marshal(receipt)
+	require.NoError(t, err)
+	execSQL(t, store, `INSERT INTO session_cleanup_completions
+		(namespace, session_name, session_uid, operation_id, operation_digest, completed_at)
+		VALUES ($1, 'gone', $2, $3, $4, '2030-01-02T03:04:05.000000000Z')`,
+		namespace, turn.Key.SessionUID, operationID, operationDigest)
+	execSQL(t, store, `INSERT INTO session_turn_cleanup_receipts
+		(turn_id, prompt_attempt_id, namespace, session_name, session_uid, receipt_digest, receipt)
+		VALUES ($1, $2, $3, 'gone', $4, $5, $6)`,
+		turn.ID, turn.PromptAttemptID, namespace, turn.Key.SessionUID, storagev1.CanonicalBytesDigest(encoded), encoded)
+
+	_, err = store.GetSessionTurnCleanupReceipt(t.Context(), namespace, "gone", turn.PromptAttemptID)
+	require.ErrorIs(t, err, storagev1.ErrNotFound, "the turn still exists")
+	execSQL(t, store, `DELETE FROM session_turns WHERE id = $1`, turn.ID)
+	got, err := store.GetSessionTurnCleanupReceipt(t.Context(), namespace, "gone", turn.PromptAttemptID)
+	require.NoError(t, err)
+	require.Equal(t, turn.ID, got.TurnID)
+}

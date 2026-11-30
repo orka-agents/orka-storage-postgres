@@ -24,7 +24,6 @@ var unimplementedMethods = []string{
 	"CommitMemoryProposalApplication",
 	"CommitScanTaskIngestion",
 	"CommitSealedConnectorCompletion",
-	"CommitSealedSessionTurnFinalization",
 	"CompleteMemoryConsolidationRun",
 	"CompleteOutboxProjectionRecord",
 	"CompleteScanRunCancellation",
@@ -52,7 +51,6 @@ var unimplementedMethods = []string{
 	"CreateScanRun",
 	"CreateSealedConnectorCompletion",
 	"CreateSealedConnectorConsent",
-	"CreateSessionTurnRecord",
 	"CreateWorkAction",
 	"DeferGatewayEventProjection",
 	"DeleteAHPChannelStates",
@@ -107,7 +105,6 @@ var unimplementedMethods = []string{
 	"GetScanTaskIngestion",
 	"GetSealedConnectorCompletion",
 	"GetSealedConnectorCredential",
-	"GetSessionTurn",
 	"GetWorkAction",
 	"HasGatewayTaskTombstone",
 	"ListAHPChannels",
@@ -158,7 +155,6 @@ var unimplementedMethods = []string{
 	"PutSealedConnectorCredential",
 	"ReadAHPJournal",
 	"ReadConnectorCustody",
-	"ReadSessionTurnFinalizationBasis",
 	"RecordMemoryRecall",
 	"ReleaseMemoryConsolidationRun",
 	"RenewAuthSession",
@@ -274,12 +270,6 @@ func (s *Store) CommitScanTaskIngestion(context.Context, storagev1.ScanTaskInges
 // CommitSealedConnectorCompletion is not implemented yet.
 func (s *Store) CommitSealedConnectorCompletion(context.Context, storagev1.CommitSealedConnectorCompletionRequest) (r0 *storagev1.SealedConnectorCredential, err error) {
 	err = unimplemented("CommitSealedConnectorCompletion")
-	return
-}
-
-// CommitSealedSessionTurnFinalization is not implemented yet.
-func (s *Store) CommitSealedSessionTurnFinalization(context.Context, storagev1.SealedSessionTurnFinalization) (r0 *storagev1.SessionTurn, err error) {
-	err = unimplemented("CommitSealedSessionTurnFinalization")
 	return
 }
 
@@ -442,12 +432,6 @@ func (s *Store) CreateSealedConnectorCompletion(context.Context, storagev1.Creat
 // CreateSealedConnectorConsent is not implemented yet.
 func (s *Store) CreateSealedConnectorConsent(context.Context, storagev1.CreateSealedConnectorConsentRequest) (err error) {
 	err = unimplemented("CreateSealedConnectorConsent")
-	return
-}
-
-// CreateSessionTurnRecord is not implemented yet.
-func (s *Store) CreateSessionTurnRecord(context.Context, storagev1.CreateSessionTurnRecordRequest) (r0 *storagev1.SessionTurn, err error) {
-	err = unimplemented("CreateSessionTurnRecord")
 	return
 }
 
@@ -775,12 +759,6 @@ func (s *Store) GetSealedConnectorCredential(context.Context, string) (r0 *stora
 	return
 }
 
-// GetSessionTurn is not implemented yet.
-func (s *Store) GetSessionTurn(context.Context, string) (r0 *storagev1.SessionTurn, err error) {
-	err = unimplemented("GetSessionTurn")
-	return
-}
-
 // GetWorkAction is not implemented yet.
 func (s *Store) GetWorkAction(context.Context, string, string) (r0 *storagev1.WorkAction, err error) {
 	err = unimplemented("GetWorkAction")
@@ -1078,12 +1056,6 @@ func (s *Store) ReadAHPJournal(context.Context, string, int64) (r0 []storagev1.A
 // ReadConnectorCustody is not implemented yet.
 func (s *Store) ReadConnectorCustody(context.Context, string) (r0 *storagev1.ConnectorCustody, err error) {
 	err = unimplemented("ReadConnectorCustody")
-	return
-}
-
-// ReadSessionTurnFinalizationBasis is not implemented yet.
-func (s *Store) ReadSessionTurnFinalizationBasis(context.Context, string, string, string) (r0 *storagev1.SessionTurnFinalizationBasis, err error) {
-	err = unimplemented("ReadSessionTurnFinalizationBasis")
 	return
 }
 

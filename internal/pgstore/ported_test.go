@@ -23,6 +23,8 @@ var ported = []string{
 	`(sessions|session-locks|chat-turns|lease-clocks)(/|$)`,
 	// Sealed records: execution snapshots and native Session state.
 	`(sealed-snapshots|sealed-native-sessions)(/|$)`,
+	// Session turns: turn records and their finalization.
+	`session-turn-records(/|$)`,
 	// Session control: soul, lineage and cleanup persistence.
 	`(session-soul|session-lineage|session-cleanup-persistence)(/|$)`,
 	// The Session cleanup protocols, which use only those families.
@@ -47,7 +49,8 @@ const portedWrites = `(AdvanceWriteWatermark|SaveResult|DeleteResult|SavePromptR
 	`CompleteSessionCleanup|AppendExecutionEvent|AppendExecutionEventIfAbsent|AppendExecutionEventWithPlanIfAbsent|` +
 	`AppendExecutionEventsIfAbsent|DeleteExecutionEvents|RegisterUsageWork|RegisterUsageTask|RecordUsage|` +
 	`LinkUsagePullRequest|RecordUsagePullRequest|PruneUsage|CreateSealedAgentExecutionSnapshot|` +
-	`DeleteAgentExecutionSnapshot|DeleteAgentExecutionSnapshots|SaveSealedNativeSession|StageSealedNativeSessionImport)`
+	`DeleteAgentExecutionSnapshot|DeleteAgentExecutionSnapshots|SaveSealedNativeSession|StageSealedNativeSessionImport|` +
+	`CreateSessionTurnRecord|CommitSealedSessionTurnFinalization)`
 
 // waiting lists the cases of ported families that set up or check records
 // of a family not ported yet, with the family they wait for.
@@ -55,6 +58,9 @@ var waiting = []string{
 	// Memory consolidation runs: each operation's case checks that a refused
 	// operation left none behind.
 	`task-data-fences/every_fence-checking_method_refuses_a_stale_fence(/|$)`,
+	// Outbox persistence (GetOutboxProjection): these write cases observe the
+	// turn's terminal projection.
+	`(write-envelopes|missing-envelopes|maintenance|durability/restart)/(CreateSessionTurnRecord|CommitSealedSessionTurnFinalization)(/|$)`,
 	// Connector custody.
 	`operation-receipts/removing_custody_answers_a_replay_of_its_sealed_result_with_a_conflict$`,
 }

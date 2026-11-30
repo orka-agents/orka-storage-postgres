@@ -205,11 +205,11 @@ func validateGatewayCleanupProof(intent storagev1.SessionCleanupIntent) error {
 // Task lock that has expired at the plan's preparation time, which the
 // cleanup reclaims.
 //
-// The SQLite engine also refuses pending Gateway events, unfinalized or
-// foreign Session turns and their unsettled outbox projections, and checks
-// a Gateway Session's owner; the layers that add those records add the
-// checks. Without Session turns, a Session whose Kubernetes identity was
-// never bound has no turn to prove it.
+// Every Session turn must be finalized under the plan's Session UID, and a
+// Session whose Kubernetes identity was never bound needs a turn to prove
+// it. The SQLite engine also refuses pending Gateway events and checks a
+// Gateway Session's owner; the layers that add those records add the
+// checks.
 func checkCleanupEligibility(
 	ctx context.Context, tx pgx.Tx, intent storagev1.SessionCleanupIntent, guard sessionGuard, exists bool,
 ) (reclaimLock bool, err error) {
@@ -244,9 +244,16 @@ func checkCleanupEligibility(
 		return false, storagev1.ConflictErrorf("session %s/%s is locked or has an active chat turn",
 			intent.Namespace, intent.SessionName)
 	}
-	if needsTurnIdentityProof {
+	turns, err := checkCleanupTurns(ctx, tx, intent)
+	if err != nil {
+		return false, err
+	}
+	if needsTurnIdentityProof && turns == 0 {
 		return false, storagev1.ConflictErrorf("legacy session %s/%s has no SessionTurn proof for Kubernetes Session UID %q",
 			intent.Namespace, intent.SessionName, intent.SessionUID)
+	}
+	if err := requireSettledTurnProjections(intent, turns); err != nil {
+		return false, err
 	}
 	return guard.activeTask != "", nil
 }
@@ -558,12 +565,15 @@ func (s *Store) PrepareSessionCleanup(
 // generation, in one transaction. Completing an already completed cleanup
 // with the same operation succeeds.
 //
-// The SQLite engine also archives the Session's finalized turns as turn
-// cleanup receipts, deletes the turns, their outbox projections and the
-// Session's control record; the layers that add those records add those
-// steps. The Session's native state goes with it, and a name deleted with
-// native state stays reserved, as DeleteSession leaves it. The Session's
-// execution events leave its timeline, as DeleteSession detaches them.
+// It deletes the Session's turns. The SQLite engine also archives the turns
+// as turn cleanup receipts with their settled outbox projections, deletes
+// the projections and the Session's control record; the layers that add
+// those records add those steps. The eligibility check refuses a Session
+// whose turns' projections have not settled, so no turn is deleted
+// unarchived. The Session's native state goes with it, and a name deleted
+// with native state stays reserved, as DeleteSession leaves it. The
+// Session's execution events leave its timeline, as DeleteSession detaches
+// them.
 func (s *Store) CompleteSessionCleanup(ctx context.Context, request storagev1.CompleteSessionCleanupRequest) error {
 	_, err := writeOperation(ctx, s, "CompleteSessionCleanup", nil,
 		func(ctx context.Context, tx pgx.Tx, now time.Time) (noResult, error) {
@@ -600,6 +610,10 @@ func (s *Store) CompleteSessionCleanup(ctx context.Context, request storagev1.Co
 			}
 			if _, err := checkCleanupEligibility(ctx, tx, *intent, guard, exists); err != nil {
 				return noResult{}, err
+			}
+			if _, err := tx.Exec(ctx, `DELETE FROM session_turns WHERE namespace = $1 AND session_name = $2`,
+				namespace, name); err != nil {
+				return noResult{}, fmt.Errorf("delete the turns of session %s/%s: %w", namespace, name, err)
 			}
 			if err := recordCleanupCompletion(ctx, tx, *intent, now); err != nil {
 				return noResult{}, err
@@ -679,13 +693,14 @@ func recordCleanupCompletion(ctx context.Context, tx pgx.Tx, intent storagev1.Se
 
 // ListSessionCleanupTurns implements
 // storagev1.SessionCleanupPersistenceStore: the finalized turns of a Session
-// under its exact pending plan. Session turns are not stored by this
-// adapter yet, so the list is empty; the layer that adds them lists them.
+// under its exact pending plan, without their user prompts or terminal
+// content.
 func (s *Store) ListSessionCleanupTurns(ctx context.Context, request storagev1.SessionCleanupIntent) ([]storagev1.SessionTurn, error) {
 	intent, err := normalizedCleanupIntent(request)
 	if err != nil {
 		return nil, err
 	}
+	var turns []storagev1.SessionTurn
 	err = s.read(ctx, "ListSessionCleanupTurns", func(ctx context.Context, tx pgx.Tx) error {
 		current, err := readCleanupIntent(ctx, tx, intent.Namespace, intent.SessionName)
 		if err != nil {
@@ -695,21 +710,23 @@ func (s *Store) ListSessionCleanupTurns(ctx context.Context, request storagev1.S
 			current.OperationDigest != intent.OperationDigest {
 			return storagev1.ConflictErrorf("Session cleanup turn lookup does not match its durable intent")
 		}
-		return nil
+		listed, err := listCleanupTurns(ctx, tx, *current)
+		turns = listed
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	return []storagev1.SessionTurn{}, nil
+	return turns, nil
 }
 
 // GetSessionTurnCleanupReceipt implements
 // storagev1.SessionTurnCleanupReceiptStore: the archived evidence of a turn
 // of a Session whose cleanup completed, only while the Session is gone.
 //
-// The SQLite engine also requires that no Session turn, outbox projection
-// or Session control record remains for it; the layers that add those
-// records add those conditions.
+// No Session turn of the receipt may remain. The SQLite engine also
+// requires that no outbox projection or Session control record remains for
+// it; the layers that add those records add those conditions.
 func (s *Store) GetSessionTurnCleanupReceipt(
 	ctx context.Context, namespace, sessionName, promptAttemptID string,
 ) (*storagev1.SessionTurnCleanupReceipt, error) {
@@ -728,6 +745,7 @@ func (s *Store) GetSessionTurnCleanupReceipt(
 				AND completion.session_uid = receipt.session_uid
 			WHERE receipt.namespace = $1 AND receipt.session_name = $2 AND receipt.prompt_attempt_id = $3
 				AND NOT EXISTS (SELECT 1 FROM sessions WHERE namespace = $1 AND name = $2)
+				AND NOT EXISTS (SELECT 1 FROM session_turns WHERE id = receipt.turn_id)
 				AND NOT EXISTS (SELECT 1 FROM session_cleanup_intents WHERE namespace = $1 AND session_name = $2)`,
 			namespace, sessionName, promptAttemptID).Scan(&encoded, &digest, &sessionUID, &turnID, &operationID, &operationDigest)
 		if errors.Is(err, pgx.ErrNoRows) {

@@ -114,6 +114,7 @@ func (s *Store) ReleaseChatTurn(ctx context.Context, namespace, name, turnID str
 						AND control_session_uid = ''
 						AND message_count = 0 AND input_tokens = 0 AND output_tokens = 0
 						AND NOT EXISTS (SELECT 1 FROM session_messages WHERE namespace = $1 AND session_name = $2)
+						AND NOT EXISTS (SELECT 1 FROM session_turns WHERE namespace = $1 AND session_name = $2)
 						AND NOT EXISTS (SELECT 1 FROM session_cleanup_intents WHERE namespace = $1 AND session_name = $2)`,
 					namespace, name, turnID, storagev1.SessionTypeChat)
 				if err != nil {
