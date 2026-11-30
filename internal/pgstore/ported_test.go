@@ -49,8 +49,6 @@ var waiting = []string{
 	// Memory consolidation runs: each operation's case checks that a refused
 	// operation left none behind.
 	`task-data-fences/every_fence-checking_method_refuses_a_stale_fence(/|$)`,
-	// Usage: an event's carried usage observation is recorded with it.
-	`execution-events/carried_usage_commits_with_a_new_event_only$`,
 	// Connector custody.
 	`operation-receipts/removing_custody_answers_a_replay_of_its_sealed_result_with_a_conflict$`,
 }

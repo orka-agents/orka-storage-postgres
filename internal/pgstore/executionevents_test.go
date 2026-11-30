@@ -261,20 +261,6 @@ func TestDeleteSessionDetachesItsExecutionEvents(t *testing.T) {
 	}
 }
 
-// Usage carried by an event is not served yet: the append is refused and
-// appends nothing, rather than dropping the observation.
-func TestCarriedUsageIsRefusedUntilServed(t *testing.T) {
-	store := newDataset(t)
-	epoch := advance(t, store)
-	event := executionEvent("stream-a", "")
-	event.Usage = &storagev1.ExecutionEventUsage{}
-	_, err := store.AppendExecutionEvent(writeContext(t, store, epoch, "AppendExecutionEvent"), event)
-	require.ErrorIs(t, err, storagev1.ErrIncompatible)
-	latest, err := store.GetLatestExecutionEventSeq(t.Context(), namespace, storagev1.ExecutionEventStreamTypeTask, "stream-a")
-	require.NoError(t, err)
-	require.Zero(t, latest)
-}
-
 // A read of no stream heads still answers only from a dataset the adapter
 // can serve: a dataset at an earlier schema version refuses it.
 func TestLatestSequencesOfNoStreamsCheckTheDataset(t *testing.T) {
