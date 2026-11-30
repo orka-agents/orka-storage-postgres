@@ -80,6 +80,9 @@ func (s *Store) CreateSession(ctx context.Context, session *storagev1.SessionRec
 			if session == nil {
 				return noResult{}, storagev1.ValidationErrorf("session is required")
 			}
+			if err := ensureNativeSessionNameAvailable(ctx, tx, session.Namespace, session.Name); err != nil {
+				return noResult{}, err
+			}
 			createdAt, err := encodeTime(session.CreatedAt.UTC())
 			if err != nil {
 				return noResult{}, err
@@ -311,6 +314,9 @@ func (s *Store) DeleteSession(ctx context.Context, namespace, name string, now t
 			if !exists {
 				return noResult{}, nil
 			}
+			if err := deleteNativeSession(ctx, tx, namespace, name); err != nil {
+				return noResult{}, err
+			}
 			if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE namespace = $1 AND name = $2`, namespace, name); err != nil {
 				return noResult{}, fmt.Errorf("delete session %s/%s: %w", namespace, name, err)
 			}
@@ -330,6 +336,9 @@ func (s *Store) AcquireLock(ctx context.Context, namespace, name, taskName, task
 			}
 			guard, err := lockSession(ctx, tx, namespace, name)
 			if err != nil {
+				return noResult{}, err
+			}
+			if err := rejectLegacyNativeSession(ctx, tx, namespace, name); err != nil {
 				return noResult{}, err
 			}
 			if guard.cleanupPending {

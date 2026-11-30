@@ -46,6 +46,9 @@ func (s *Store) AcquireChatTurn(ctx context.Context, request storagev1.AcquireCh
 			if err != nil {
 				return false, err
 			}
+			if err := ensureNativeSessionNameAvailable(ctx, tx, session.Namespace, session.Name); err != nil {
+				return false, err
+			}
 			// A pending cleanup, or a completed one that reserves the name,
 			// refuses the turn before it can create the Session again.
 			reserved, err := sessionNameReserved(ctx, tx, session.Namespace, session.Name)
@@ -66,6 +69,14 @@ func (s *Store) AcquireChatTurn(ctx context.Context, request storagev1.AcquireCh
 			guard, err := lockSession(ctx, tx, session.Namespace, session.Name)
 			if err != nil {
 				return false, err
+			}
+			native, err := hasNativeSession(ctx, tx, session.Namespace, session.Name)
+			if err != nil {
+				return false, err
+			}
+			if native {
+				return false, storagev1.ConflictErrorf("native Session %s/%s must continue through an agent Task",
+					session.Namespace, session.Name)
 			}
 			if guard.sessionType == storagev1.SessionTypeGateway {
 				return false, storagev1.ErrGatewayOwnedSession
@@ -156,6 +167,15 @@ func (s *Store) CommitSessionTurn(ctx context.Context, request storagev1.CommitS
 			case guard.messageCount != int64(request.ExpectedMessageCount):
 				return noResult{}, storagev1.ConflictErrorf("session message count is %d, expected %d",
 					guard.messageCount, request.ExpectedMessageCount)
+			}
+			// A native capture can bind the Session after the turn was
+			// reserved. Its checkpoint moves only through native continuity,
+			// and the turn's messages would leave it behind the transcript.
+			if native, err := hasNativeSession(ctx, tx, session.Namespace, session.Name); err != nil {
+				return noResult{}, err
+			} else if native {
+				return noResult{}, storagev1.ConflictErrorf("native Session %s/%s must continue through an agent Task",
+					session.Namespace, session.Name)
 			}
 			inserted, err := insertSessionMessages(ctx, tx, session.Namespace, session.Name, request.Messages, dbNow)
 			if err != nil {

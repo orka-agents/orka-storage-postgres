@@ -21,6 +21,8 @@ var ported = []string{
 	`(artifacts|artifact-write-order)(/|$)`,
 	// Sessions: records, transcripts, locks, chat turns and lease clocks.
 	`(sessions|session-locks|chat-turns|lease-clocks)(/|$)`,
+	// Sealed records: execution snapshots and native Session state.
+	`(sealed-snapshots|sealed-native-sessions)(/|$)`,
 	// Session control: soul, lineage and cleanup persistence.
 	`(session-soul|session-lineage|session-cleanup-persistence)(/|$)`,
 	// The Session cleanup protocols, which use only those families.
@@ -44,7 +46,8 @@ const portedWrites = `(AdvanceWriteWatermark|SaveResult|DeleteResult|SavePromptR
 	`CommitSessionTurn|EnsureSessionSoulWithLock|ProjectSessionLineage|BindSessionCleanupIdentity|PrepareSessionCleanup|` +
 	`CompleteSessionCleanup|AppendExecutionEvent|AppendExecutionEventIfAbsent|AppendExecutionEventWithPlanIfAbsent|` +
 	`AppendExecutionEventsIfAbsent|DeleteExecutionEvents|RegisterUsageWork|RegisterUsageTask|RecordUsage|` +
-	`LinkUsagePullRequest|RecordUsagePullRequest|PruneUsage)`
+	`LinkUsagePullRequest|RecordUsagePullRequest|PruneUsage|CreateSealedAgentExecutionSnapshot|` +
+	`DeleteAgentExecutionSnapshot|DeleteAgentExecutionSnapshots|SaveSealedNativeSession|StageSealedNativeSessionImport)`
 
 // waiting lists the cases of ported families that set up or check records
 // of a family not ported yet, with the family they wait for.
