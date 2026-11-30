@@ -93,6 +93,13 @@ docs/                        this note and operator documentation
   failing case in one place. Between tags, a pseudo-version of an Orka `main`
   commit is acceptable only when a needed change has merged but is not yet
   tagged, and is replaced by the next tag.
+- **Vendored contract.** For now the module builds against a pre-release
+  copy of `pkg/storage` in `third_party/orka-storage`, through a `replace`
+  directive in `go.mod`. That copy is `ContractRevision` 19 and wire
+  `ProtocolRevision` 9: it adds wire services for the families after layer 3,
+  and adapterkit's Kubernetes ServiceAccount token authentication. The copy is
+  not edited here. It is replaced, together with the `replace` directive, by
+  the first tag that carries that revision.
 - The PostgreSQL driver is `github.com/jackc/pgx/v5` with `pgxpool`, used
   directly rather than through `database/sql`: it exposes `BeforeConnect` for
   Entra tokens, `pgconn.SafeToRetry` for send evidence, binary bytea, batched
