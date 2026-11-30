@@ -2,6 +2,7 @@ package pgstore
 
 import (
 	"fmt"
+	"slices"
 
 	storagev1 "github.com/orka-agents/orka/pkg/storage/v1"
 )
@@ -9,15 +10,15 @@ import (
 //go:generate go run ../tools/stubgen
 
 // Complete reports whether the Store implements every method of both
-// provider contracts. An incomplete Store must not serve Orka.
+// provider contracts. An incomplete Store serves only in development.
 func Complete() bool {
-	return unimplementedMethods == 0
+	return len(unimplementedMethods) == 0
 }
 
-// UnimplementedMethods returns how many contract methods the Store does not
-// implement yet.
-func UnimplementedMethods() int {
-	return unimplementedMethods
+// UnimplementedMethods returns, sorted, the contract methods the Store does
+// not implement yet. Each of them returns ErrIncompatible.
+func UnimplementedMethods() []string {
+	return slices.Clone(unimplementedMethods)
 }
 
 // unimplemented is the error of a contract method this adapter has not
