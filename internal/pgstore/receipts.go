@@ -49,6 +49,21 @@ func writeOperation[R any](
 	return writeOperationRereading(ctx, s, method, explicitFence, body, nil)
 }
 
+// writeOperationLocking is writeOperation for a write that reads tables
+// other writes keep changing, such as a retention sweep. lock, a LOCK TABLE
+// statement, runs first in every attempt, before the transaction takes its
+// snapshot: the write waits for the writes in progress on those tables and
+// keeps new ones out until it commits, so writes that commit meanwhile can
+// never make it run again.
+func writeOperationLocking[R any](
+	ctx context.Context,
+	s *Store,
+	method, lock string,
+	body func(context.Context, pgx.Tx, time.Time) (R, error),
+) (R, error) {
+	return writeOperationWith(ctx, s, method, nil, lock, body, nil)
+}
+
 // writeOperationRereading is writeOperation for a write whose receipt keeps
 // only the identities of the records it returned, not their content, so the
 // content leaves the store with the records. On a replay, reread builds the
@@ -59,6 +74,20 @@ func writeOperationRereading[R any](
 	s *Store,
 	method string,
 	explicitFence *storagev1.ControllerEpochFence,
+	body func(context.Context, pgx.Tx, time.Time) (R, error),
+	reread func(context.Context, pgx.Tx, R) (R, error),
+) (R, error) {
+	return writeOperationWith(ctx, s, method, explicitFence, "", body, reread)
+}
+
+// writeOperationWith runs a write operation; see writeOperation,
+// writeOperationRereading and writeOperationLocking.
+func writeOperationWith[R any](
+	ctx context.Context,
+	s *Store,
+	method string,
+	explicitFence *storagev1.ControllerEpochFence,
+	lock string,
 	body func(context.Context, pgx.Tx, time.Time) (R, error),
 	reread func(context.Context, pgx.Tx, R) (R, error),
 ) (R, error) {
@@ -85,6 +114,11 @@ func writeOperationRereading[R any](
 	}
 	var result R
 	err := s.inTx(ctx, pool, readWrite, func(ctx context.Context, tx pgx.Tx) error {
+		if lock != "" {
+			if _, err := tx.Exec(ctx, lock); err != nil {
+				return fmt.Errorf("%s: lock: %w", method, err)
+			}
+		}
 		record, stored, replay, err := checkWrite(ctx, tx, method, envelope)
 		if err != nil {
 			return err

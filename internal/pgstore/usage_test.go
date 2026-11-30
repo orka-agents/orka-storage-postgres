@@ -1,11 +1,13 @@
 package pgstore_test
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	storagev1 "github.com/orka-agents/orka/pkg/storage/v1"
 	"github.com/stretchr/testify/require"
 
@@ -451,4 +453,45 @@ func TestUsagePullRequestLinksPinTheRepresentativeAndOrder(t *testing.T) {
 	require.Len(t, links, 2)
 	require.Equal(t, []int64{9, 8}, []int64{links[0].Number, links[1].Number},
 		"a pull request last observed at the cutoff is not listed")
+}
+
+// A prune waits for a usage write in progress, and takes its snapshot only
+// once that write has committed. A write that commits while the prune waits
+// therefore never makes it run again, so a steady stream of recordings cannot
+// refuse every attempt. The write here reads the expired observation the
+// prune deletes and changes the live one the prune reads: had the prune's
+// snapshot been taken first, serializable isolation would refuse it once.
+func TestPruneUsageWaitsForWritesBeforeItsSnapshot(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	expired, live := usageObservation("expired"), usageObservation("live")
+	expired.CounterID, live.CounterID, live.ObservedAt = "expired-counter", "live-counter", usageTime.Add(2*time.Hour)
+	recordUsage(t, store, epoch, expired)
+	recordUsage(t, store, epoch, live)
+
+	writer, err := datasetConn(t, store).BeginTx(t.Context(), pgx.TxOptions{IsoLevel: pgx.Serializable})
+	require.NoError(t, err)
+	defer func() { _ = writer.Rollback(context.WithoutCancel(t.Context())) }()
+	var observations int
+	require.NoError(t, writer.QueryRow(t.Context(), `SELECT count(*) FROM usage_observations`).Scan(&observations))
+	require.Equal(t, 2, observations)
+	_, err = writer.Exec(t.Context(), `UPDATE usage_observations SET data = data WHERE namespace = $1 AND id = 'live'`,
+		namespace)
+	require.NoError(t, err)
+
+	retries := store.Retries()
+	pruned := inBackground(func() error {
+		return store.PruneUsage(writeContext(t, store, epoch, "PruneUsage"), usageTime.Add(time.Hour))
+	})
+	waitUntilBlockedOrDone(t, store, "LOCK TABLE", func() bool { return len(pruned) > 0 })
+	require.Empty(t, pruned, "the prune waits for the write in progress")
+	require.NoError(t, writer.Commit(t.Context()))
+	require.NoError(t, <-pruned)
+	require.Equal(t, retries, store.Retries(), "the prune ran once")
+
+	data, err := store.LoadUsage(t.Context(), storagev1.UsageFilter{Namespaces: []string{namespace},
+		AsOf: usageTime.Add(3 * time.Hour)})
+	require.NoError(t, err)
+	require.Len(t, data.Observations, 1)
+	require.Equal(t, "live", data.Observations[0].ID)
 }

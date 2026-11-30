@@ -545,12 +545,21 @@ func (s *Store) RecordUsagePullRequest(ctx context.Context, pr storagev1.UsagePu
 // are compared at second precision, as the SQLite engine compares them: a
 // time counts as recent when its whole second is at or after the cutoff's.
 func (s *Store) PruneUsage(ctx context.Context, before time.Time) error {
-	_, err := writeOperation(ctx, s, "PruneUsage", nil,
+	_, err := writeOperationLocking(ctx, s, "PruneUsage", usagePruneLock,
 		func(ctx context.Context, tx pgx.Tx, _ time.Time) (noResult, error) {
 			return noResult{}, pruneUsage(ctx, tx, before)
 		})
 	return err
 }
+
+// usagePruneLock locks every table a prune reads against writes. A prune
+// reads them across every namespace, so under serializable isolation each
+// usage write it overlaps with could refuse it, and a steady stream of
+// recordings could refuse every attempt. Taken before the prune's snapshot,
+// the lock lets the writes in progress finish first and holds new ones until
+// the prune commits. SHARE ROW EXCLUSIVE also orders two prunes.
+const usagePruneLock = `LOCK TABLE usage_observations, usage_pr_links, usage_pull_requests, usage_tasks,
+	usage_work_requests IN SHARE ROW EXCLUSIVE MODE`
 
 const usagePruneWorks = `DELETE FROM usage_work_requests w WHERE w.started_at < $1
 	AND NOT EXISTS (SELECT 1 FROM usage_tasks t WHERE t.namespace = w.namespace AND t.namespace_uid = w.namespace_uid

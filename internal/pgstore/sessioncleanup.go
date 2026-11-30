@@ -482,10 +482,10 @@ func (s *Store) HasSessionCleanupIntent(ctx context.Context, namespace, sessionN
 // plan already recorded for the same operation is returned again; a
 // cleanup that completed is not prepared again.
 //
-// Preparing locks and reads the Session's row, and every write the plan
-// refuses changes that row: a write that reached the row before the plan
-// committed, and so did not see it, fails with a serialization failure and
-// runs again.
+// Preparing locks the Session's row, as every write the plan refuses does,
+// and updates it with the plan: a write that reached the row before the
+// plan committed, and so did not see it, fails with a serialization failure
+// and runs again.
 func (s *Store) PrepareSessionCleanup(
 	ctx context.Context, request storagev1.SessionCleanupIntent,
 ) (*storagev1.SessionCleanupIntent, error) {
@@ -541,10 +541,17 @@ func (s *Store) PrepareSessionCleanup(
 				plan, preparedAt); err != nil {
 				return nil, fmt.Errorf("record the cleanup intent of session %s/%s: %w", intent.Namespace, intent.SessionName, err)
 			}
-			if reclaimLock {
-				if _, err := tx.Exec(ctx, `UPDATE sessions SET active_task = '', active_task_uid = '', active_task_expires_at = NULL
-					WHERE namespace = $1 AND name = $2`, intent.Namespace, intent.SessionName); err != nil {
-					return nil, fmt.Errorf("reclaim the expired lock of session %s/%s: %w", intent.Namespace, intent.SessionName, err)
+			// The update is the plan's mark on the Session row, made even when
+			// no expired lock is reclaimed: a write waiting for the row behind
+			// it, even one that would change nothing, fails with a
+			// serialization failure and runs again under the plan.
+			if exists {
+				if _, err := tx.Exec(ctx, `UPDATE sessions SET
+						active_task = CASE WHEN $3 THEN '' ELSE active_task END,
+						active_task_uid = CASE WHEN $3 THEN '' ELSE active_task_uid END,
+						active_task_expires_at = CASE WHEN $3 THEN NULL ELSE active_task_expires_at END
+					WHERE namespace = $1 AND name = $2`, intent.Namespace, intent.SessionName, reclaimLock); err != nil {
+					return nil, fmt.Errorf("fence session %s/%s for cleanup: %w", intent.Namespace, intent.SessionName, err)
 				}
 			}
 			return &intent, nil
@@ -563,9 +570,10 @@ func (s *Store) PrepareSessionCleanup(
 // the projections and the Session's control record; the layers that add
 // those records add those steps. The eligibility check refuses a Session
 // whose turns' projections have not settled, so no turn is deleted
-// unarchived. The Session's native state goes with it, and a name deleted with
-// native state stays reserved, as DeleteSession leaves it. The Session's execution events leave its
-// timeline, as DeleteSession detaches them.
+// unarchived. The Session's native state goes with it, and a name deleted
+// with native state stays reserved, as DeleteSession leaves it. The
+// Session's execution events leave its timeline, as DeleteSession detaches
+// them.
 func (s *Store) CompleteSessionCleanup(ctx context.Context, request storagev1.CompleteSessionCleanupRequest) error {
 	_, err := writeOperation(ctx, s, "CompleteSessionCleanup", nil,
 		func(ctx context.Context, tx pgx.Tx, now time.Time) (noResult, error) {
