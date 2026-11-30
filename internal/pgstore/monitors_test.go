@@ -281,3 +281,30 @@ func TestItemPagesWithOneUpdateTime(t *testing.T) {
 		"7 monitor-a issue", "7 monitor-a pull_request", "7 monitor-b issue", "7 monitor-b pull_request", "8 monitor-a issue",
 	}, order)
 }
+
+// Reopening a finished work action whose dedupe key an active action now
+// holds is ErrConflict, and leaves both actions as they were.
+func TestReopeningBehindAnActiveDedupeKeyConflicts(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	for _, action := range []*storagev1.WorkAction{
+		monitorWorkAction("finished", "completed", "key-1"), monitorWorkAction("active", "queued", "key-1"),
+	} {
+		require.NoError(t, store.CreateWorkAction(writeContext(t, store, epoch, "CreateWorkAction"), action))
+	}
+	before := map[string]*storagev1.WorkAction{}
+	for _, id := range []string{"finished", "active"} {
+		stored, err := store.GetWorkAction(t.Context(), namespace, id)
+		require.NoError(t, err)
+		before[id] = stored
+	}
+	reopened := *before["finished"]
+	reopened.Status = "queued"
+	err := store.UpdateWorkAction(writeContext(t, store, epoch, "UpdateWorkAction"), &reopened)
+	require.ErrorIs(t, err, storagev1.ErrConflict)
+	for id, want := range before {
+		stored, err := store.GetWorkAction(t.Context(), namespace, id)
+		require.NoError(t, err)
+		require.Equal(t, want, stored, id)
+	}
+}
