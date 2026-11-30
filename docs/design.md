@@ -93,6 +93,13 @@ docs/                        this note and operator documentation
   failing case in one place. Between tags, a pseudo-version of an Orka `main`
   commit is acceptable only when a needed change has merged but is not yet
   tagged, and is replaced by the next tag.
+- **Vendored contract.** For now the module builds against a pre-release
+  copy of `pkg/storage` in `third_party/orka-storage`, through a `replace`
+  directive in `go.mod`. That copy is `ContractRevision` 19 and wire
+  `ProtocolRevision` 9: it adds wire services for the families after layer 3,
+  and adapterkit's Kubernetes ServiceAccount token authentication. The copy is
+  not edited here. It is replaced, together with the `replace` directive, by
+  the first tag that carries that revision.
 - The PostgreSQL driver is `github.com/jackc/pgx/v5` with `pgxpool`, used
   directly rather than through `database/sql`: it exposes `BeforeConnect` for
   Entra tokens, `pgconn.SafeToRetry` for send evidence, binary bytea, batched
@@ -101,9 +108,11 @@ docs/                        this note and operator documentation
 - `Describe` reports the pinned module's `storagev1.ContractRevision`. Until
   every family passes the suite, the process refuses to serve unless started
   with `--allow-incomplete`, and every method not yet ported returns
-  `ErrIncompatible` naming the method. An incomplete build that serves also
-  fails `HealthCheck` with `ErrIncompatible`, so its readiness probe stays
-  down and it can never be mistaken for a working provider.
+  `ErrIncompatible` naming the method. An incomplete build that serves logs
+  those methods at startup. Its `HealthCheck` judges the dataset as a
+  complete build's does, so it reports ready once the dataset is ready: a
+  client can call the methods the build implements, and any other call fails
+  as incompatible without committing anything.
 
 ## 3. Schema and types
 
