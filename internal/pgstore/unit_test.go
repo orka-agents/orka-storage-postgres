@@ -106,7 +106,11 @@ func TestDurabilityFollowsTheServerSettings(t *testing.T) {
 
 func TestUnportedMethodsAreIncompatible(t *testing.T) {
 	require.False(t, Complete())
-	require.Positive(t, UnimplementedMethods())
+	missing := UnimplementedMethods()
+	require.Contains(t, missing, "GetSealedConnectorCompletion")
+	require.True(t, slices.IsSorted(missing))
+	missing[0] = "changed"
+	require.NotEqual(t, "changed", UnimplementedMethods()[0], "callers get a copy")
 	var store Store
 	_, err := store.GetSealedConnectorCompletion(t.Context(), "completion-1")
 	require.ErrorIs(t, err, storagev1.ErrIncompatible)

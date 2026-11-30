@@ -157,7 +157,7 @@ func run(ctx context.Context, args []string, output io.Writer, logger *slog.Logg
 	// A build that will not serve leaves the dataset as it is.
 	if command == serveCommand && !pgstore.Complete() && !opts.allowIncomplete {
 		return fmt.Errorf("this build implements the storage contract only in part (%d methods missing); "+
-			"it serves only with --allow-incomplete", pgstore.UnimplementedMethods())
+			"it serves only with --allow-incomplete", len(pgstore.UnimplementedMethods()))
 	}
 	if command == migrateCommand || opts.migrate == "auto" {
 		if err := migrate(ctx, opts, connOptions); err != nil {
@@ -193,10 +193,16 @@ func run(ctx context.Context, args []string, output io.Writer, logger *slog.Logg
 	}
 	logger.Info("serving", "dataset", info.DatasetID, "schema", opts.schema, "durability", info.Durability,
 		"incarnation", info.Incarnation, "version", version)
-	served := servedStore(store)
+	// An incomplete build reports ready like a complete one: a client that
+	// calls a method it does not implement gets ErrIncompatible, and the log
+	// names those methods.
+	if missing := pgstore.UnimplementedMethods(); len(missing) > 0 {
+		logger.Warn("serving an incomplete build: the methods listed return ErrIncompatible",
+			"missing", len(missing), "methods", missing)
+	}
 	return adapterkit.Serve(ctx, adapterkit.Config{
-		State:                 served,
-		Artifacts:             served,
+		State:                 store,
+		Artifacts:             store,
 		AdapterName:           adapterName,
 		AdapterVersion:        version,
 		Address:               opts.address,
@@ -209,32 +215,6 @@ func run(ctx context.Context, args []string, output io.Writer, logger *slog.Logg
 		AllowedClientDNSNames: opts.clientDNSNames,
 		Logger:                logger,
 	})
-}
-
-// provider is what the adapter serves: both contract parts.
-type provider interface {
-	storagev1.StateProvider
-	storagev1.ArtifactProvider
-}
-
-// servedStore returns what the adapter serves from store. A build that does
-// not implement the whole contract serves through incompleteStore.
-func servedStore(store *pgstore.Store) provider {
-	if pgstore.Complete() {
-		return store
-	}
-	return incompleteStore{Store: store}
-}
-
-// incompleteStore serves a build that implements the contract only in part,
-// as --allow-incomplete permits. Its health check fails, so the readiness
-// probe stays down and no client takes it for a working provider.
-type incompleteStore struct{ *pgstore.Store }
-
-// HealthCheck implements storagev1.HealthChecker.
-func (incompleteStore) HealthCheck(context.Context) error {
-	return fmt.Errorf("%w: this build implements the storage contract only in part (%d methods missing)",
-		storagev1.ErrIncompatible, pgstore.UnimplementedMethods())
 }
 
 func connectionOptions(opts options) (pgconn.Options, error) {
