@@ -2,6 +2,7 @@ package pgstore_test
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -342,4 +343,60 @@ func TestUsageRecordsRefuseStringsTheyCannotKeep(t *testing.T) {
 	require.Empty(t, data.Tasks)
 	require.Empty(t, data.Observations)
 	require.Empty(t, data.Links)
+}
+
+// A refresh lists each pull request once, by the link of its lowest work
+// ID, least recently observed first, with one never observed counted at the
+// Unix epoch, and applies its limit to pull requests, however many works
+// link one and however many times it was observed.
+func TestUsagePullRequestLinksPinTheRepresentativeAndOrder(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	works := make([]string, 0, 3)
+	for number := int64(1); number <= 3; number++ {
+		require.NoError(t, store.RegisterUsageWork(writeContext(t, store, epoch, "RegisterUsageWork"), storagev1.UsageWorkRequest{
+			Namespace: namespace, MonitorName: "monitor", MonitorUID: "monitor-uid", Repository: "org/repo", Kind: "issue",
+			Number: number, StartedAt: usageTime}))
+		works = append(works, storagev1.UsageWorkID(namespace, "monitor-uid", "org/repo", "issue", number))
+	}
+	link := func(work string, pr int64, evidence string) {
+		require.NoError(t, store.LinkUsagePullRequest(writeContext(t, store, epoch, "LinkUsagePullRequest"), storagev1.UsagePRLink{
+			Namespace: namespace, WorkID: work, Repository: "org/repo", Number: pr, Origin: storagev1.UsagePRAssisted,
+			EvidenceID: evidence, LinkedAt: usageTime}))
+	}
+	observe := func(pr int64, at time.Time) {
+		require.NoError(t, store.RecordUsagePullRequest(writeContext(t, store, epoch, "RecordUsagePullRequest"),
+			storagev1.UsagePullRequest{Namespace: namespace, Repository: "org/repo", Number: pr, URL: "https://forge.example/pr",
+				State: "open", ObservedAt: at}))
+	}
+	// Pull request 7 is linked from every work and observed three times; 8
+	// from one work, observed once, before 7's latest; 9 never observed.
+	for _, work := range works {
+		link(work, 7, "evidence-"+work)
+	}
+	link(works[2], 8, "evidence-8")
+	link(works[1], 9, "evidence-9")
+	observe(7, usageTime.Add(time.Minute))
+	observe(7, usageTime.Add(3*time.Minute))
+	observe(7, usageTime.Add(2*time.Minute))
+	observe(8, usageTime.Add(2*time.Minute))
+	lowest := slices.Min(works)
+
+	links, err := store.ListUsagePullRequestLinks(t.Context(), namespace, "monitor-uid", usageTime.Add(time.Hour), 10)
+	require.NoError(t, err)
+	require.Len(t, links, 3)
+	require.Equal(t, []int64{9, 8, 7}, []int64{links[0].Number, links[1].Number, links[2].Number})
+	require.Equal(t, lowest, links[2].WorkID, "the link of the lowest work ID represents the pull request")
+	require.Equal(t, "evidence-"+lowest, links[2].EvidenceID)
+
+	links, err = store.ListUsagePullRequestLinks(t.Context(), namespace, "monitor-uid", usageTime.Add(time.Hour), 2)
+	require.NoError(t, err)
+	require.Len(t, links, 2)
+	require.Equal(t, []int64{9, 8}, []int64{links[0].Number, links[1].Number})
+
+	links, err = store.ListUsagePullRequestLinks(t.Context(), namespace, "monitor-uid", usageTime.Add(3*time.Minute), 10)
+	require.NoError(t, err)
+	require.Len(t, links, 2)
+	require.Equal(t, []int64{9, 8}, []int64{links[0].Number, links[1].Number},
+		"a pull request last observed at the cutoff is not listed")
 }

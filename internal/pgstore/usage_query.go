@@ -297,18 +297,7 @@ func (s *Store) ListUsagePullRequestLinks(
 	var links []storagev1.UsagePRLink
 	err = s.read(ctx, "ListUsagePullRequestLinks", func(ctx context.Context, tx pgx.Tx) error {
 		var err error
-		links, err = readUsageRecords[storagev1.UsagePRLink](ctx, tx, `SELECT (array_agg(l.data ORDER BY l.work_id))[1]
-			FROM usage_pr_links l
-			JOIN usage_work_requests w ON w.namespace = l.namespace AND w.id = l.work_id AND w.namespace_uid = l.namespace_uid
-			LEFT JOIN usage_pull_requests p ON p.namespace = l.namespace AND p.namespace_uid = l.namespace_uid
-				AND p.repository = l.repository AND p.number = l.number
-			WHERE l.namespace = $1 AND w.monitor_uid = $2
-				AND NOT EXISTS (SELECT 1 FROM usage_pull_requests merged WHERE merged.namespace = l.namespace
-					AND merged.namespace_uid = l.namespace_uid AND merged.repository = l.repository
-					AND merged.number = l.number AND merged.state = 'merged')
-			GROUP BY l.namespace_uid, l.repository, l.number
-			HAVING COALESCE(max(p.observed_at), $5) < $3
-			ORDER BY COALESCE(max(p.observed_at), $5), l.repository, l.number, l.namespace_uid LIMIT $4`,
+		links, err = readUsageRecords[storagev1.UsagePRLink](ctx, tx, usagePullRequestRefreshQuery,
 			namespace, monitorUID, cutoff, limit, usageUnobserved)
 		return err
 	})
@@ -317,6 +306,33 @@ func (s *Store) ListUsagePullRequestLinks(
 	}
 	return links, nil
 }
+
+// usagePullRequestRefreshQuery groups a monitor's links by pull request,
+// keeping only the lowest work ID, finds each pull request's latest
+// observation through the observations' key, and reads the representative
+// link once for each pull request within the limit. Neither the links nor the
+// observation history are copied per pull request.
+const usagePullRequestRefreshQuery = `WITH linked AS (
+	SELECT l.namespace_uid, l.repository, l.number, min(l.work_id) AS work_id
+	FROM usage_pr_links l
+	JOIN usage_work_requests w ON w.namespace = l.namespace AND w.id = l.work_id AND w.namespace_uid = l.namespace_uid
+	WHERE l.namespace = $1 AND w.monitor_uid = $2
+	GROUP BY l.namespace_uid, l.repository, l.number
+),
+refresh AS (
+	SELECT g.*, COALESCE((SELECT max(p.observed_at) FROM usage_pull_requests p
+		WHERE p.namespace = $1 AND p.namespace_uid = g.namespace_uid AND p.repository = g.repository
+			AND p.number = g.number), $5) AS last_observed
+	FROM linked g
+	WHERE NOT EXISTS (SELECT 1 FROM usage_pull_requests merged WHERE merged.namespace = $1
+		AND merged.namespace_uid = g.namespace_uid AND merged.repository = g.repository
+		AND merged.number = g.number AND merged.state = 'merged')
+)
+SELECT l.data FROM refresh g
+JOIN usage_pr_links l ON l.namespace = $1 AND l.work_id = g.work_id AND l.repository = g.repository AND l.number = g.number
+WHERE g.last_observed < $3
+ORDER BY g.last_observed, g.repository, g.number, g.namespace_uid
+LIMIT $4`
 
 // ListTaskCounterObservations implements
 // storagev1.TaskUsageObservationReader.
