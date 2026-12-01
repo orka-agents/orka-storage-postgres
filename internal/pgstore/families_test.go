@@ -13,7 +13,7 @@ import (
 
 // The wire server declares in Describe every wired family the Store
 // implements in full, and withholds each family with a method it has not
-// ported yet: so far only the Gateway families.
+// ported yet: so far only the Gateway delivery and cleanup families.
 func TestDescribeDeclaresTheImplementedFamilies(t *testing.T) {
 	store := newDataset(t)
 	conn := wiretest.Dial(t, wire.ServerConfig{State: store, Artifacts: store})
@@ -25,9 +25,10 @@ func TestDescribeDeclaresTheImplementedFamilies(t *testing.T) {
 		return slices.Contains(server.Families, family)
 	})
 	require.Equal(t, []string{
-		"GatewayDeliveryStore", "GatewayEventStore", "GatewaySessionCleanupCandidateStore",
+		"GatewayDeliveryStore", "GatewaySessionCleanupCandidateStore",
 		"GatewayTaskCleanupReceiptMaintenanceStore", "GatewayTaskCleanupReceiptStore",
 	}, withheld, "declared: %v", server.Families)
+	require.Contains(t, server.Families, "GatewayEventStore")
 	require.Contains(t, server.Families, "OutboxPersistenceStore")
 	require.Contains(t, server.Families, "OutboxBacklogReader")
 	require.NotEmpty(t, pgstore.UnimplementedMethods(), "the Store still stubs the methods of the withheld families")

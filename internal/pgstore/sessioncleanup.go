@@ -207,15 +207,15 @@ func validateGatewayCleanupProof(intent storagev1.SessionCleanupIntent) error {
 //
 // Every Session turn must be finalized under the plan's Session UID, and a
 // Session whose Kubernetes identity was never bound needs a turn to prove
-// it. The SQLite engine also refuses pending Gateway events and checks a
-// Gateway Session's owner; the layers that add those records add the
-// checks.
+// it. A Session with pending Gateway events waits for them.
 func checkCleanupEligibility(
 	ctx context.Context, tx pgx.Tx, intent storagev1.SessionCleanupIntent, guard sessionGuard, exists bool,
 ) (reclaimLock bool, err error) {
 	if !exists {
 		if intent.SessionUID != "" && intent.Gateway == nil {
-			return false, nil
+			// A Session already gone still waits for its pending Gateway
+			// events.
+			return false, requireNoPendingGatewayEvents(ctx, tx, intent.Namespace, intent.SessionName)
 		}
 		return false, storagev1.ErrNotFound
 	}
@@ -244,6 +244,9 @@ func checkCleanupEligibility(
 		return false, storagev1.ConflictErrorf("session %s/%s is locked or has an active chat turn",
 			intent.Namespace, intent.SessionName)
 	}
+	if err := requireNoPendingGatewayEvents(ctx, tx, intent.Namespace, intent.SessionName); err != nil {
+		return false, err
+	}
 	turns, err := checkCleanupTurns(ctx, tx, intent)
 	if err != nil {
 		return false, err
@@ -261,9 +264,10 @@ func checkCleanupEligibility(
 	return guard.activeTask != "", nil
 }
 
-// checkGatewayCleanupEligibility checks the retention boundary and activity
-// of a Gateway Session. Its owner and its Gateway events, deliveries and
-// turns are checked by the layer that adds them.
+// checkGatewayCleanupEligibility checks the owner, retention boundary and
+// activity of a Gateway Session. Its retention cleanup reclaims only an
+// empty transcript: no message but the identity anchor, no Gateway event or
+// delivery, and no turn that is open or finalized at or after the boundary.
 func checkGatewayCleanupEligibility(
 	ctx context.Context, tx pgx.Tx, intent storagev1.SessionCleanupIntent, guard sessionGuard,
 ) error {
@@ -271,12 +275,21 @@ func checkGatewayCleanupEligibility(
 	if proof == nil {
 		return storagev1.ErrGatewayOwnedSession
 	}
-	var createdAt, updatedAt string
+	cutoff, err := encodeTime(proof.TerminalCutoff)
+	if err != nil {
+		return err
+	}
+	var createdAt, updatedAt, ownerRef string
 	var retained bool
-	if err := tx.QueryRow(ctx, `SELECT created_at, updated_at, EXISTS (SELECT 1 FROM session_messages
-			WHERE namespace = $1 AND session_name = $2 AND source_type <> $3)
+	if err := tx.QueryRow(ctx, `SELECT created_at, updated_at, owner_ref,
+			EXISTS (SELECT 1 FROM session_messages WHERE namespace = $1 AND session_name = $2 AND source_type <> $3)
+			OR EXISTS (SELECT 1 FROM gateway_events WHERE namespace = $1 AND session_name = $2)
+			OR EXISTS (SELECT 1 FROM gateway_deliveries WHERE namespace = $1 AND session_name = $2)
+			OR EXISTS (SELECT 1 FROM session_turns WHERE namespace = $1 AND session_name = $2
+				AND (state <> $4 OR finalized_at IS NULL OR finalized_at >= $5 OR updated_at >= $5))
 		FROM sessions WHERE namespace = $1 AND name = $2`,
-		intent.Namespace, intent.SessionName, storagev1.SessionSoulAnchorSource).Scan(&createdAt, &updatedAt, &retained); err != nil {
+		intent.Namespace, intent.SessionName, storagev1.SessionSoulAnchorSource, string(storagev1.SessionTurnFinalized),
+		cutoff).Scan(&createdAt, &updatedAt, &ownerRef, &retained); err != nil {
 		return fmt.Errorf("read gateway session %s/%s: %w", intent.Namespace, intent.SessionName, err)
 	}
 	created, err := decodeTime(createdAt)
@@ -287,7 +300,8 @@ func checkGatewayCleanupEligibility(
 	if err != nil {
 		return err
 	}
-	if !created.Equal(proof.CreatedAt) || !updated.Before(proof.TerminalCutoff) ||
+	if guard.ownerType != gatewayOwner || ownerRef != proof.GatewayUID+"/"+proof.BindingUID ||
+		!created.Equal(proof.CreatedAt) || !updated.Before(proof.TerminalCutoff) ||
 		guard.activeTask != "" || guard.activeTaskUID != "" || guard.chatTurnID != "" {
 		return storagev1.ConflictErrorf("Gateway session owner, identity, activity, or retention boundary changed")
 	}

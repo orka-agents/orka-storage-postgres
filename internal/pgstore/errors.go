@@ -19,6 +19,7 @@ const (
 	codeUntranslatable       = "22P05"
 	codeNotInRepertoire      = "22021"
 	codeReadOnlyTransaction  = "25006"
+	codeProgramLimitExceeded = "54000"
 )
 
 // contractErrors are the sentinels a provider reports. An error that matches
@@ -30,6 +31,7 @@ var contractErrors = []error{
 	storagev1.ErrDatasetMismatch, storagev1.ErrClockSkew, storagev1.ErrOperationExpired, storagev1.ErrOperationAborted,
 	storagev1.ErrDuplicateMismatch, storagev1.ErrTaskDataCleanupChanged, storagev1.ErrTaskJobRevoked,
 	storagev1.ErrGatewayOwnedSession, storagev1.ErrSessionConfigurationMismatch, storagev1.ErrUsageSelectionTooLarge,
+	storagev1.ErrGatewaySessionCleanupPending,
 }
 
 func isContractError(err error) bool {
@@ -73,6 +75,10 @@ func classify(ctx context.Context, err error) error {
 		switch {
 		case pgErr.Code == codeUntranslatable || pgErr.Code == codeNotInRepertoire:
 			// PostgreSQL text cannot hold U+0000.
+			return fmt.Errorf("%w: %w", storagev1.ErrValidation, err)
+		case pgErr.Code == codeProgramLimitExceeded:
+			// A value too large to store, such as an identifier the
+			// contract leaves unbounded that is too large for its index.
 			return fmt.Errorf("%w: %w", storagev1.ErrValidation, err)
 		case pgErr.Code == codeReadOnlyTransaction:
 			// The connection reached a server in recovery, such as a former

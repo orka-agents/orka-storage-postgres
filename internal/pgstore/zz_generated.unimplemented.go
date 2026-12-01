@@ -11,13 +11,11 @@ import (
 // unimplementedMethods lists, sorted, the contract methods the Store does
 // not implement yet.
 var unimplementedMethods = []string{
-	"AdmitGatewayEvent",
 	"AppendAHPJournal",
 	"ArchiveMemoryProposal",
 	"BeginMemoryConsolidationRun",
 	"BindPatchProposalPublicationEvidence",
 	"ClaimNextGatewayDelivery",
-	"ClaimNextGatewayEvent",
 	"CommitMemoryProposalApplication",
 	"CommitScanTaskIngestion",
 	"CommitSealedConnectorCompletion",
@@ -36,7 +34,6 @@ var unimplementedMethods = []string{
 	"CreateScanRun",
 	"CreateSealedConnectorCompletion",
 	"CreateSealedConnectorConsent",
-	"DeferGatewayEventProjection",
 	"DeleteAHPChannelStates",
 	"DeleteAHPRecord",
 	"DeleteAHPRecords",
@@ -47,9 +44,6 @@ var unimplementedMethods = []string{
 	"DeleteGatewayTaskCleanupReceipt",
 	"DeleteMemory",
 	"EnqueueGatewayMessage",
-	"ExpireGatewayEvent",
-	"ExpireGatewayEventWithDelivery",
-	"FreezeGatewayEventTaskRuntimeAllowedTools",
 	"GetAHPChannelState",
 	"GetAHPClient",
 	"GetAHPRecord",
@@ -60,11 +54,7 @@ var unimplementedMethods = []string{
 	"GetFinding",
 	"GetFindingCounts",
 	"GetGatewayDelivery",
-	"GetGatewayEvent",
-	"GetGatewayEventDuplicate",
-	"GetGatewayEventForTask",
 	"GetGatewayMessageBudget",
-	"GetGatewayQueueStats",
 	"GetGatewayTaskCleanupReceipt",
 	"GetLatestThreatModel",
 	"GetMemory",
@@ -76,7 +66,6 @@ var unimplementedMethods = []string{
 	"GetScanTaskIngestion",
 	"GetSealedConnectorCompletion",
 	"GetSealedConnectorCredential",
-	"HasGatewayTaskTombstone",
 	"ListAHPChannels",
 	"ListAHPRecords",
 	"ListAHPSessions",
@@ -85,7 +74,6 @@ var unimplementedMethods = []string{
 	"ListDroppedFindings",
 	"ListFindings",
 	"ListGatewayDeliveries",
-	"ListGatewayEvents",
 	"ListGatewaySessionCleanupCandidates",
 	"ListGatewayTaskCleanupReceipts",
 	"ListMemories",
@@ -100,13 +88,10 @@ var unimplementedMethods = []string{
 	"ListSealedConnectorCredentials",
 	"ListSealedRetiredConnectorCredentials",
 	"MaintainGatewayRecords",
-	"MarkExpiredGatewayEventDeadLettered",
 	"MarkFindingDuplicate",
 	"MarkGatewayDeliveryDelivered",
 	"MarkGatewayDeliveryTerminal",
-	"MarkGatewayEventTaskCreated",
 	"PreviewScanTaskIngestion",
-	"ProjectGatewayTerminal",
 	"PutAHPClient",
 	"PutAHPRecord",
 	"PutAHPSession",
@@ -116,14 +101,12 @@ var unimplementedMethods = []string{
 	"RecordMemoryRecall",
 	"ReleaseMemoryConsolidationRun",
 	"RenewAuthSession",
-	"RenewGatewayEventClaim",
 	"ReplaceSealedConnectorCredential",
 	"RequestScanRunCancellation",
 	"ResolveFindingIfCurrent",
 	"ResolveMemoryProposalApplication",
 	"RetireSealedConnectorCredential",
 	"RetryGatewayDelivery",
-	"RetryGatewayEvent",
 	"ReviewMemoryProposal",
 	"RevokeAHPToken",
 	"RevokeAuthSession",
@@ -141,12 +124,6 @@ var unimplementedMethods = []string{
 	"UpsertFinding",
 	"UpsertObservedFinding",
 	"UpsertReviewSlice",
-}
-
-// AdmitGatewayEvent is not implemented yet.
-func (s *Store) AdmitGatewayEvent(context.Context, storagev1.GatewayEventAdmission) (r0 *storagev1.GatewayEvent, r1 bool, err error) {
-	err = unimplemented("AdmitGatewayEvent")
-	return
 }
 
 // AppendAHPJournal is not implemented yet.
@@ -176,12 +153,6 @@ func (s *Store) BindPatchProposalPublicationEvidence(context.Context, *storagev1
 // ClaimNextGatewayDelivery is not implemented yet.
 func (s *Store) ClaimNextGatewayDelivery(context.Context, string, string, time.Time, time.Duration) (r0 *storagev1.GatewayDelivery, err error) {
 	err = unimplemented("ClaimNextGatewayDelivery")
-	return
-}
-
-// ClaimNextGatewayEvent is not implemented yet.
-func (s *Store) ClaimNextGatewayEvent(context.Context, string, string, time.Time, time.Duration) (r0 *storagev1.GatewayEvent, err error) {
-	err = unimplemented("ClaimNextGatewayEvent")
 	return
 }
 
@@ -293,12 +264,6 @@ func (s *Store) CreateSealedConnectorConsent(context.Context, storagev1.CreateSe
 	return
 }
 
-// DeferGatewayEventProjection is not implemented yet.
-func (s *Store) DeferGatewayEventProjection(context.Context, string, string, time.Time) (err error) {
-	err = unimplemented("DeferGatewayEventProjection")
-	return
-}
-
 // DeleteAHPChannelStates is not implemented yet.
 func (s *Store) DeleteAHPChannelStates(context.Context, string, []string) (err error) {
 	err = unimplemented("DeleteAHPChannelStates")
@@ -356,24 +321,6 @@ func (s *Store) DeleteMemory(context.Context, string, string) (err error) {
 // EnqueueGatewayMessage is not implemented yet.
 func (s *Store) EnqueueGatewayMessage(context.Context, storagev1.GatewayMessageEnqueue) (r0 *storagev1.GatewayDelivery, r1 bool, err error) {
 	err = unimplemented("EnqueueGatewayMessage")
-	return
-}
-
-// ExpireGatewayEvent is not implemented yet.
-func (s *Store) ExpireGatewayEvent(context.Context, string, string, string, string, time.Time) (err error) {
-	err = unimplemented("ExpireGatewayEvent")
-	return
-}
-
-// ExpireGatewayEventWithDelivery is not implemented yet.
-func (s *Store) ExpireGatewayEventWithDelivery(context.Context, storagev1.GatewayExpiryProjection) (r0 *storagev1.GatewayDelivery, r1 bool, err error) {
-	err = unimplemented("ExpireGatewayEventWithDelivery")
-	return
-}
-
-// FreezeGatewayEventTaskRuntimeAllowedTools is not implemented yet.
-func (s *Store) FreezeGatewayEventTaskRuntimeAllowedTools(context.Context, string, string, string, []string, time.Time) (r0 *storagev1.GatewayEvent, err error) {
-	err = unimplemented("FreezeGatewayEventTaskRuntimeAllowedTools")
 	return
 }
 
@@ -437,33 +384,9 @@ func (s *Store) GetGatewayDelivery(context.Context, string, string) (r0 *storage
 	return
 }
 
-// GetGatewayEvent is not implemented yet.
-func (s *Store) GetGatewayEvent(context.Context, string, string) (r0 *storagev1.GatewayEvent, err error) {
-	err = unimplemented("GetGatewayEvent")
-	return
-}
-
-// GetGatewayEventDuplicate is not implemented yet.
-func (s *Store) GetGatewayEventDuplicate(context.Context, *storagev1.GatewayEvent, time.Time) (r0 *storagev1.GatewayEvent, err error) {
-	err = unimplemented("GetGatewayEventDuplicate")
-	return
-}
-
-// GetGatewayEventForTask is not implemented yet.
-func (s *Store) GetGatewayEventForTask(context.Context, string, string, string) (r0 *storagev1.GatewayEvent, err error) {
-	err = unimplemented("GetGatewayEventForTask")
-	return
-}
-
 // GetGatewayMessageBudget is not implemented yet.
 func (s *Store) GetGatewayMessageBudget(context.Context, storagev1.GatewayMessageBudgetQuery) (r0 *storagev1.GatewayMessageBudget, err error) {
 	err = unimplemented("GetGatewayMessageBudget")
-	return
-}
-
-// GetGatewayQueueStats is not implemented yet.
-func (s *Store) GetGatewayQueueStats(context.Context, string) (r0 storagev1.GatewayQueueStats, err error) {
-	err = unimplemented("GetGatewayQueueStats")
 	return
 }
 
@@ -533,12 +456,6 @@ func (s *Store) GetSealedConnectorCredential(context.Context, string) (r0 *stora
 	return
 }
 
-// HasGatewayTaskTombstone is not implemented yet.
-func (s *Store) HasGatewayTaskTombstone(context.Context, string, string, string) (r0 bool, err error) {
-	err = unimplemented("HasGatewayTaskTombstone")
-	return
-}
-
 // ListAHPChannels is not implemented yet.
 func (s *Store) ListAHPChannels(context.Context, string, string) (r0 []string, err error) {
 	err = unimplemented("ListAHPChannels")
@@ -584,12 +501,6 @@ func (s *Store) ListFindings(context.Context, storagev1.FindingFilter) (r0 []sto
 // ListGatewayDeliveries is not implemented yet.
 func (s *Store) ListGatewayDeliveries(context.Context, storagev1.GatewayDeliveryFilter) (r0 []storagev1.GatewayDelivery, err error) {
 	err = unimplemented("ListGatewayDeliveries")
-	return
-}
-
-// ListGatewayEvents is not implemented yet.
-func (s *Store) ListGatewayEvents(context.Context, storagev1.GatewayEventFilter) (r0 []storagev1.GatewayEvent, err error) {
-	err = unimplemented("ListGatewayEvents")
 	return
 }
 
@@ -677,12 +588,6 @@ func (s *Store) MaintainGatewayRecords(context.Context, string, time.Time, time.
 	return
 }
 
-// MarkExpiredGatewayEventDeadLettered is not implemented yet.
-func (s *Store) MarkExpiredGatewayEventDeadLettered(context.Context, string, string, string, time.Time) (err error) {
-	err = unimplemented("MarkExpiredGatewayEventDeadLettered")
-	return
-}
-
 // MarkFindingDuplicate is not implemented yet.
 func (s *Store) MarkFindingDuplicate(context.Context, string, string, string) (err error) {
 	err = unimplemented("MarkFindingDuplicate")
@@ -701,21 +606,9 @@ func (s *Store) MarkGatewayDeliveryTerminal(context.Context, string, string, str
 	return
 }
 
-// MarkGatewayEventTaskCreated is not implemented yet.
-func (s *Store) MarkGatewayEventTaskCreated(context.Context, string, string, string, string, string, time.Time) (err error) {
-	err = unimplemented("MarkGatewayEventTaskCreated")
-	return
-}
-
 // PreviewScanTaskIngestion is not implemented yet.
 func (s *Store) PreviewScanTaskIngestion(context.Context, storagev1.ScanIngestionPreview) (r0 []storagev1.ScanIngestionReadResult, err error) {
 	err = unimplemented("PreviewScanTaskIngestion")
-	return
-}
-
-// ProjectGatewayTerminal is not implemented yet.
-func (s *Store) ProjectGatewayTerminal(context.Context, storagev1.GatewayTerminalProjection) (r0 *storagev1.GatewayDelivery, r1 bool, err error) {
-	err = unimplemented("ProjectGatewayTerminal")
 	return
 }
 
@@ -773,12 +666,6 @@ func (s *Store) RenewAuthSession(context.Context, string, storagev1.AuthSession,
 	return
 }
 
-// RenewGatewayEventClaim is not implemented yet.
-func (s *Store) RenewGatewayEventClaim(context.Context, string, string, string, time.Time, time.Duration) (r0 *storagev1.GatewayEvent, err error) {
-	err = unimplemented("RenewGatewayEventClaim")
-	return
-}
-
 // ReplaceSealedConnectorCredential is not implemented yet.
 func (s *Store) ReplaceSealedConnectorCredential(context.Context, storagev1.ReplaceSealedConnectorCredentialRequest) (r0 *storagev1.SealedConnectorCredential, err error) {
 	err = unimplemented("ReplaceSealedConnectorCredential")
@@ -812,12 +699,6 @@ func (s *Store) RetireSealedConnectorCredential(context.Context, storagev1.Seale
 // RetryGatewayDelivery is not implemented yet.
 func (s *Store) RetryGatewayDelivery(context.Context, string, string, time.Time, time.Time) (r0 *storagev1.GatewayDelivery, err error) {
 	err = unimplemented("RetryGatewayDelivery")
-	return
-}
-
-// RetryGatewayEvent is not implemented yet.
-func (s *Store) RetryGatewayEvent(context.Context, string, string, string, string, time.Time) (err error) {
-	err = unimplemented("RetryGatewayEvent")
 	return
 }
 

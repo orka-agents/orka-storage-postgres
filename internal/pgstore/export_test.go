@@ -25,3 +25,7 @@ func MigrateToVersionForTest(ctx context.Context, conn *pgx.Conn, schema string,
 func MigrateAnyEncodingForTest(ctx context.Context, conn *pgx.Conn, schema string) error {
 	return migrateWith(ctx, conn, schema, migrations)
 }
+
+// GatewaySessionCleanupOperationForTest returns the operation ID and digest
+// of a Gateway Session's retention cleanup.
+var GatewaySessionCleanupOperationForTest = gatewaySessionCleanupOperation
