@@ -737,6 +737,65 @@ func (s *Store) GetGatewayEventForTask(
 	return event, err
 }
 
+// ListGatewayEventsForTasks implements storagev1.GatewayEventStore: for each
+// distinct key, in the order of its first appearance, what
+// GetGatewayEventForTask returns for it, leaving out the keys without one.
+// It reads every key in one query, after checking the Task data fence ctx
+// carries.
+func (s *Store) ListGatewayEventsForTasks(
+	ctx context.Context, keys []storagev1.GatewayTaskKey,
+) ([]storagev1.GatewayEvent, error) {
+	if err := storagev1.ValidateGatewayTaskKeys(keys); err != nil {
+		return nil, err
+	}
+	var namespaces, names, uids []string
+	seen := make(map[storagev1.GatewayTaskKey]struct{}, len(keys))
+	for _, key := range keys {
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		namespaces = append(namespaces, key.Namespace)
+		names = append(names, key.TaskName)
+		uids = append(uids, key.TaskUID)
+	}
+	events := []storagev1.GatewayEvent{}
+	err := s.read(ctx, "ListGatewayEventsForTasks", func(ctx context.Context, tx pgx.Tx) error {
+		events = events[:0]
+		if err := checkContextFence(ctx, tx, readGuards); err != nil {
+			return err
+		}
+		if len(namespaces) == 0 {
+			return nil
+		}
+		rows, err := tx.Query(ctx, `SELECT event.* FROM unnest($1::text[], $2::text[], $3::text[])
+				WITH ORDINALITY AS task(namespace, task_name, task_uid, position)
+			CROSS JOIN LATERAL (SELECT `+gatewayEventColumns+` FROM gateway_events
+				WHERE namespace = task.namespace AND task_name = task.task_name AND task_uid = task.task_uid
+				ORDER BY created_at DESC, id DESC LIMIT 1) AS event
+			ORDER BY task.position`, namespaces, names, uids)
+		if err != nil {
+			return fmt.Errorf("read the gateway events of %d tasks: %w", len(namespaces), err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			event, err := scanGatewayEvent(rows)
+			if err != nil {
+				return fmt.Errorf("read the gateway events of %d tasks: %w", len(namespaces), err)
+			}
+			events = append(events, *event)
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("read the gateway events of %d tasks: %w", len(namespaces), err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return events, nil
+}
+
 // HasGatewayTaskTombstone implements storagev1.GatewayEventStore.
 func (s *Store) HasGatewayTaskTombstone(ctx context.Context, namespace, taskName, taskUID string) (bool, error) {
 	if err := requireTaskIdentity(namespace, taskName, taskUID); err != nil {
