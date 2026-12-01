@@ -77,12 +77,16 @@ func (s *Store) inTx(ctx context.Context, pool *pgxpool.Pool, mode txMode, fn fu
 	}
 }
 
-// attemptTx runs one attempt of a transaction.
+// attemptTx runs one attempt of a transaction. The transaction's BEGIN goes
+// out with its first statement, so it costs no round trip of its own.
 func attemptTx(ctx context.Context, pool *pgxpool.Pool, options pgx.TxOptions, fn func(context.Context, pgx.Tx) error) error {
-	tx, err := pool.BeginTx(ctx, options)
+	conn, err := pool.Acquire(ctx)
 	if err != nil {
 		return err
 	}
+	// A connection released inside a transaction is closed, not reused.
+	defer conn.Release()
+	tx := &pipelinedTx{conn: conn.Conn(), options: options}
 	if err := fn(ctx, tx); err != nil {
 		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackDeadline)
 		defer cancel()

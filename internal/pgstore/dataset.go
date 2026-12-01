@@ -69,6 +69,16 @@ func lockDatasetForShare(ctx context.Context, tx pgx.Tx) (datasetRecord, error) 
 }
 
 func queryDataset(ctx context.Context, tx pgx.Tx, mode lockMode) (datasetRecord, error) {
+	return scanDataset(tx.QueryRow(ctx, datasetQuery(mode)))
+}
+
+// datasetQuery reads the dataset row, locked as mode says.
+func datasetQuery(mode lockMode) string {
+	return `SELECT ` + datasetColumns + ` FROM dataset` + string(mode)
+}
+
+// scanDataset scans the row of datasetQuery.
+func scanDataset(row pgx.Row) (datasetRecord, error) {
 	var (
 		record           datasetRecord
 		origin, state    string
@@ -76,7 +86,7 @@ func queryDataset(ctx context.Context, tx pgx.Tx, mode lockMode) (datasetRecord,
 		boundAt          *string
 		bindingStateText string
 	)
-	err := tx.QueryRow(ctx, `SELECT `+datasetColumns+` FROM dataset`+string(mode)).Scan(
+	err := row.Scan(
 		&record.id, &origin, &state, &record.complete, &binding.installation, &binding.recordUID,
 		&binding.generation, &binding.keyFingerprint, &bindingStateText, &boundAt, &record.schemaVersion, &record.applied,
 		&record.now, &record.encoding)

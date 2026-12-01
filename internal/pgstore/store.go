@@ -108,19 +108,34 @@ func (s *Store) HealthCheck(ctx context.Context) error {
 	})
 }
 
-// Describe implements storagev1.ProviderDescriber.
+// Describe implements storagev1.ProviderDescriber. It reads the dataset row,
+// the serving database and the dataset's tables in one pipeline, then
+// checks the tables for records: two round trips and the COMMIT.
 func (s *Store) Describe(ctx context.Context) (storagev1.ProviderInfo, error) {
 	var info storagev1.ProviderInfo
 	err := s.inTx(ctx, s.control, readOnly, func(ctx context.Context, tx pgx.Tx) error {
-		record, err := readDataset(ctx, tx)
-		if err != nil {
+		var (
+			record datasetRecord
+			server server
+			tables []string
+		)
+		batch := &pgx.Batch{}
+		batch.Queue(datasetQuery(lockNone)).QueryRow(func(row pgx.Row) (err error) {
+			record, err = scanDataset(row)
+			return err
+		})
+		batch.Queue(serverQuery).QueryRow(func(row pgx.Row) (err error) {
+			server, err = scanServer(row)
+			return err
+		})
+		batch.Queue(datasetTablesQuery, metadataTables).Query(func(rows pgx.Rows) (err error) {
+			tables, err = collectDatasetTables(rows)
+			return err
+		})
+		if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 			return err
 		}
-		server, err := readServer(ctx, tx)
-		if err != nil {
-			return err
-		}
-		populated, err := datasetHasRecords(ctx, tx)
+		populated, err := tablesHaveRecords(ctx, tx, tables)
 		if err != nil {
 			return err
 		}
@@ -170,15 +185,18 @@ type server struct {
 	now            time.Time
 }
 
-func readServer(ctx context.Context, tx pgx.Tx) (server, error) {
-	var srv server
-	err := tx.QueryRow(ctx, `SELECT pg_postmaster_start_time(), coalesce(host(inet_server_addr()), ''),
+// serverQuery reads what Describe reports about the serving database.
+const serverQuery = `SELECT pg_postmaster_start_time(), coalesce(host(inet_server_addr()), ''),
 		coalesce(inet_server_port(), 0), current_setting('fsync'), current_setting('full_page_writes'),
 		current_setting('synchronous_commit'), current_setting('synchronous_standby_names'),
 		coalesce((SELECT sum(pg_total_relation_size(c.oid)) FROM pg_class c
 			WHERE c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema()) AND c.relkind IN ('r', 'p', 'm')), 0)::bigint,
-		clock_timestamp()`,
-	).Scan(&srv.startedAt, &srv.address, &srv.port, &srv.fsync, &srv.fullPageWrites, &srv.syncCommit,
+		clock_timestamp()`
+
+// scanServer scans the row of serverQuery.
+func scanServer(row pgx.Row) (server, error) {
+	var srv server
+	err := row.Scan(&srv.startedAt, &srv.address, &srv.port, &srv.fsync, &srv.fullPageWrites, &srv.syncCommit,
 		&srv.syncStandbys, &srv.datasetBytes, &srv.now)
 	if err != nil {
 		return server{}, fmt.Errorf("read the serving database: %w", err)
@@ -221,16 +239,34 @@ var metadataTables = []string{"dataset", "message_ids", "schema_migrations", "wr
 // datasetHasRecords reports whether any table of the dataset other than its
 // metadata holds a row: an application, artifact or control record.
 func datasetHasRecords(ctx context.Context, tx pgx.Tx) (bool, error) {
-	rows, err := tx.Query(ctx, `SELECT c.relname FROM pg_class c
-		WHERE c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema()) AND c.relkind IN ('r', 'p')
-		AND NOT (c.relname = ANY($1)) ORDER BY c.relname`, metadataTables)
+	rows, err := tx.Query(ctx, datasetTablesQuery, metadataTables)
 	if err != nil {
 		return false, fmt.Errorf("list dataset tables: %w", err)
 	}
+	tables, err := collectDatasetTables(rows)
+	if err != nil {
+		return false, err
+	}
+	return tablesHaveRecords(ctx, tx, tables)
+}
+
+// datasetTablesQuery lists the dataset's tables other than those its
+// argument names.
+const datasetTablesQuery = `SELECT c.relname FROM pg_class c
+		WHERE c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema()) AND c.relkind IN ('r', 'p')
+		AND NOT (c.relname = ANY($1)) ORDER BY c.relname`
+
+// collectDatasetTables collects the rows of datasetTablesQuery.
+func collectDatasetTables(rows pgx.Rows) ([]string, error) {
 	tables, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
-		return false, fmt.Errorf("list dataset tables: %w", err)
+		return nil, fmt.Errorf("list dataset tables: %w", err)
 	}
+	return tables, nil
+}
+
+// tablesHaveRecords reports whether any of tables holds a row.
+func tablesHaveRecords(ctx context.Context, tx pgx.Tx, tables []string) (bool, error) {
 	if len(tables) == 0 {
 		return false, nil
 	}
