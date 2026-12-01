@@ -6,7 +6,10 @@
 -- either delivers it, schedules a retry or dead-letters it; a lease that
 -- expires makes it claimable again. A SessionTurn's terminal projection is
 -- enqueued with its finalization at a deferred availability, which
--- ActivateSessionTurnProjection replaces with the real one.
+-- ActivateSessionTurnProjection replaces with the real one. The activation
+-- records the turn's finalization digest in activation_digest, apart from
+-- the last operation that a completion replaces, so a repeated activation is
+-- recognized after the projection's delivery.
 --
 -- The payload is stored as bytes, exactly as enqueued. Only the ID is
 -- indexed alone: the aggregate kind, aggregate ID and projection kind may
@@ -29,6 +32,7 @@ CREATE TABLE outbox_projections (
 	last_error text COLLATE "C" NOT NULL DEFAULT '',
 	last_operation_id text COLLATE "C" NOT NULL DEFAULT '',
 	last_operation_digest text COLLATE "C" NOT NULL DEFAULT '',
+	activation_digest text COLLATE "C" NOT NULL DEFAULT '',
 	controller_epoch_name text COLLATE "C" NOT NULL,
 	controller_epoch bigint NOT NULL CHECK (controller_epoch > 0),
 	version bigint NOT NULL CHECK (version > 0),

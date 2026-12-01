@@ -3,6 +3,7 @@ package pgstore_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -292,4 +293,114 @@ func TestACompletionRefusesALastErrorWithNUL(t *testing.T) {
 	stored, err := store.GetOutboxProjection(t.Context(), "due")
 	require.NoError(t, err)
 	require.Equal(t, storagev1.OutboxProjectionDelivering, stored.State)
+}
+
+// An activation must name the terminal projection its turn recorded: not
+// another projection of the turn, nor another aggregate kind.
+func TestActivationNamesTheTurnsRecordedProjection(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "turned")
+	createTurn(t, store, epoch, "turned")
+	request := finalization(epoch, "turned", "done")
+	_, err := finalize(t, store, epoch, request)
+	require.NoError(t, err)
+	other := testProjection("other-projection", `{"other":true}`, time.Time{})
+	other.AggregateKind, other.AggregateID = "SessionTurn", request.Projection.AggregateID
+	other.ProjectionKind = request.Projection.ProjectionKind
+	_, err = enqueue(t, store, epoch, other)
+	require.NoError(t, err)
+
+	impostor := activation(epoch, request, request.FinalizedAt.Add(time.Hour))
+	impostor.ProjectionID, impostor.ExpectedPayloadDigest = other.ID, other.PayloadDigest
+	_, err = activate(t, store, epoch, impostor)
+	require.ErrorIs(t, err, storagev1.ErrConflict)
+	require.ErrorContains(t, err, "is not the terminal projection")
+	foreign := activation(epoch, request, request.FinalizedAt.Add(time.Hour))
+	foreign.ExpectedAggregateKind = "OtherAggregate"
+	_, err = activate(t, store, epoch, foreign)
+	require.ErrorIs(t, err, storagev1.ErrConflict)
+	stored, err := store.GetOutboxProjection(t.Context(), other.ID)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, stored.Version, "the other projection is untouched")
+}
+
+// An activation is recognized as a repeat after its projection was
+// delivered, even at an availability later than the turn's own.
+func TestAnActivationRepeatsAfterDelivery(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "turned")
+	createTurn(t, store, epoch, "turned")
+	request := finalization(epoch, "turned", "done")
+	_, err := finalize(t, store, epoch, request)
+	require.NoError(t, err)
+	availableAt := request.FinalizedAt.Add(time.Hour)
+	_, err = activate(t, store, epoch, activation(epoch, request, availableAt))
+	require.NoError(t, err)
+	claimed := claim(t, store, epoch, 1, availableAt)
+	require.Len(t, claimed, 1)
+	delivered, err := complete(t, store, epoch, storagev1.CompleteOutboxProjectionRequest{
+		ID: claimed[0].ID, ExpectedVersion: claimed[0].Version, LeaseOwner: "worker",
+		OperationID: "deliver", OperationDigest: testDigest("deliver"), NewState: storagev1.OutboxProjectionDelivered,
+		DeliveryDigest: testDigest("delivery"), UpdatedAt: availableAt,
+	})
+	require.NoError(t, err)
+
+	again, err := activate(t, store, epoch, activation(epoch, request, availableAt))
+	require.NoError(t, err)
+	require.Equal(t, storagev1.OutboxProjectionDelivered, again.State)
+	require.Equal(t, delivered.Version, again.Version)
+}
+
+// A retry completion that leaves both of its times to the database clock is
+// matched, when repeated, against the schedule it stored.
+func TestARepeatedClockScheduledRetryMatches(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	_, err := enqueue(t, store, epoch, testProjection("due", `{"n":1}`, requestTime))
+	require.NoError(t, err)
+	claimed := claim(t, store, epoch, 1, requestTime)
+	require.Len(t, claimed, 1)
+	retry := storagev1.CompleteOutboxProjectionRequest{
+		ID: "due", ExpectedVersion: claimed[0].Version, LeaseOwner: "worker",
+		OperationID: "retry-due", OperationDigest: testDigest("retry-due"),
+		NewState: storagev1.OutboxProjectionPending, LastError: "unavailable",
+	}
+	first, err := complete(t, store, epoch, retry)
+	require.NoError(t, err)
+	again, err := complete(t, store, epoch, retry)
+	require.NoError(t, err)
+	require.True(t, first.AvailableAt.Equal(again.AvailableAt))
+	require.Equal(t, first.Version, again.Version)
+}
+
+// A claim returns its projections, payloads included, in availability
+// order, whatever order they were enqueued in.
+func TestAClaimReturnsProjectionsInAvailabilityOrder(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	for i, id := range []string{"third", "second", "first"} {
+		_, err := enqueue(t, store, epoch, testProjection(id, `{"id":"`+id+`"}`, requestTime.Add(-time.Duration(i)*time.Minute)))
+		require.NoError(t, err)
+	}
+	claimed := claim(t, store, epoch, 10, requestTime)
+	require.Len(t, claimed, 3)
+	for i, id := range []string{"first", "second", "third"} {
+		require.Equal(t, id, claimed[i].ID)
+		require.JSONEq(t, `{"id":"`+id+`"}`, string(claimed[i].Payload))
+		require.Equal(t, storagev1.OutboxProjectionDelivering, claimed[i].State)
+		require.EqualValues(t, 1, claimed[i].Attempts)
+	}
+}
+
+// A claim counts a payload's bytes by its length, which it reads without
+// the payload: the claim bytes are additive in the payload.
+func TestClaimBytesCountThePayloadByItsLength(t *testing.T) {
+	projection := *testProjection("sized", `{"padding":"`+strings.Repeat("x", 1000)+`"}`, requestTime)
+	projection.LastError, projection.LeaseOwner = "an error", "worker"
+	without := projection
+	without.Payload = nil
+	require.Equal(t, storagev1.OutboxProjectionClaimBytes(projection),
+		storagev1.OutboxProjectionClaimBytes(without)+len(projection.Payload))
 }

@@ -255,6 +255,9 @@ func checkCleanupEligibility(
 	if err := requireSettledTurnProjections(ctx, tx, intent.Namespace, intent.SessionName); err != nil {
 		return false, err
 	}
+	if err := requireArchivableTurns(ctx, tx, intent); err != nil {
+		return false, err
+	}
 	return guard.activeTask != "", nil
 }
 

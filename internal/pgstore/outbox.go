@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,21 +18,30 @@ import (
 // takes it before ActivateSessionTurnProjection sets the real one.
 var deferredSessionTurnProjectionTime = time.Date(9999, time.December, 31, 23, 59, 59, 0, time.UTC)
 
-const outboxProjectionColumns = `id, aggregate_kind, aggregate_id, projection_kind, payload_digest, payload, state,
+// outboxColumns lists a projection's columns, in scanOutboxProjection's
+// order, with payload for the payload column.
+func outboxColumns(payload string) string {
+	return `id, aggregate_kind, aggregate_id, projection_kind, payload_digest, ` + payload + `, state,
 	attempts, initial_available_at, available_at, lease_owner, lease_expires_at, delivery_digest, last_error,
 	last_operation_id, last_operation_digest, controller_epoch_name, controller_epoch, version,
 	created_at, updated_at, delivered_at`
+}
 
-func scanOutboxProjection(row pgx.Row) (storagev1.OutboxProjection, error) {
+var outboxProjectionColumns = outboxColumns("payload")
+
+// scanOutboxProjection scans a row of outboxProjectionColumns, followed by
+// a column for each of extra.
+func scanOutboxProjection(row pgx.Row, extra ...any) (storagev1.OutboxProjection, error) {
 	var projection storagev1.OutboxProjection
 	var payload []byte
 	var state, initialAvailableAt, availableAt, createdAt, updatedAt string
 	var leaseExpiresAt, deliveredAt *string
-	if err := row.Scan(&projection.ID, &projection.AggregateKind, &projection.AggregateID, &projection.ProjectionKind,
-		&projection.PayloadDigest, &payload, &state, &projection.Attempts, &initialAvailableAt, &availableAt,
-		&projection.LeaseOwner, &leaseExpiresAt, &projection.DeliveryDigest, &projection.LastError,
-		&projection.LastOperationID, &projection.LastOperationDigest, &projection.ControllerEpochName,
-		&projection.ControllerEpoch, &projection.Version, &createdAt, &updatedAt, &deliveredAt); err != nil {
+	if err := row.Scan(append([]any{&projection.ID, &projection.AggregateKind, &projection.AggregateID,
+		&projection.ProjectionKind, &projection.PayloadDigest, &payload, &state, &projection.Attempts,
+		&initialAvailableAt, &availableAt, &projection.LeaseOwner, &leaseExpiresAt, &projection.DeliveryDigest,
+		&projection.LastError, &projection.LastOperationID, &projection.LastOperationDigest,
+		&projection.ControllerEpochName, &projection.ControllerEpoch, &projection.Version, &createdAt, &updatedAt,
+		&deliveredAt}, extra...)...); err != nil {
 		return storagev1.OutboxProjection{}, err
 	}
 	projection.Payload = json.RawMessage(payload)
@@ -238,8 +248,12 @@ const maxOutboxLease = 24 * time.Hour
 // storagev1.OutboxPersistenceStore. It leases, in availability order, the
 // pending projections due at the claim time and the delivering ones whose
 // lease has expired, at most the claim limit and MaxOutboxClaimBytes in all.
-// The rows it takes are locked, so a concurrent claim of the same rows
-// fails with a serialization failure and runs again past them.
+//
+// The candidates are read without their payloads, with each payload's
+// length, so a claim holds in memory only the projections it leases. Only
+// those rows are locked, by the update that leases them: a concurrent claim
+// that leased one first makes this one fail serialization and run again
+// past it.
 func (s *Store) ClaimOutboxProjectionRecords(
 	ctx context.Context, request storagev1.ClaimOutboxProjectionsRequest,
 ) ([]storagev1.OutboxProjection, error) {
@@ -265,54 +279,90 @@ func (s *Store) ClaimOutboxProjectionRecords(
 			if err != nil {
 				return nil, err
 			}
-			leaseExpiresAt := now.Add(request.LeaseDuration)
-			leaseExpiry, err := encodeTime(leaseExpiresAt)
+			leaseExpiry, err := encodeTime(now.Add(request.LeaseDuration))
 			if err != nil {
 				return nil, err
 			}
-			rows, err := tx.Query(ctx, `SELECT `+outboxProjectionColumns+` FROM outbox_projections
-				WHERE (state = 'Pending' AND available_at <= $1) OR (state = 'Delivering' AND lease_expires_at <= $1)
-				ORDER BY available_at, created_at, id LIMIT $2 FOR UPDATE`, claimAt, limit)
-			if err != nil {
-				return nil, fmt.Errorf("read claimable outbox projections: %w", err)
+			const due = `((state = 'Pending' AND available_at <= $1) OR (state = 'Delivering' AND lease_expires_at <= $1))`
+			ids, err := selectOutboxClaim(ctx, tx, `SELECT `+outboxColumns(`''::bytea`)+`, octet_length(payload)
+				FROM outbox_projections WHERE `+due+` ORDER BY available_at, created_at, id LIMIT $2`,
+				claimAt, limit, workerID, fence.Name)
+			if err != nil || len(ids) == 0 {
+				return nil, err
 			}
-			due, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (storagev1.OutboxProjection, error) {
+			rows, err := tx.Query(ctx, `UPDATE outbox_projections SET state = 'Delivering', attempts = attempts + 1,
+					lease_owner = $3, lease_expires_at = $4, controller_epoch_name = $5, controller_epoch = $6,
+					version = version + 1, updated_at = $1
+				WHERE id = ANY($2) AND `+due+`
+				RETURNING `+outboxProjectionColumns, claimAt, ids, workerID, leaseExpiry, fence.Name, fence.Epoch)
+			if err != nil {
+				return nil, fmt.Errorf("claim outbox projections: %w", err)
+			}
+			leased, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (storagev1.OutboxProjection, error) {
 				return scanOutboxProjection(row)
 			})
 			if err != nil {
-				return nil, fmt.Errorf("read claimable outbox projections: %w", err)
+				return nil, fmt.Errorf("claim outbox projections: %w", err)
 			}
-			claimed := make([]storagev1.OutboxProjection, 0, len(due))
-			claimBytes := 0
-			for _, projection := range due {
-				projection.State = storagev1.OutboxProjectionDelivering
-				projection.LeaseOwner = workerID
-				projection.ControllerEpochName = fence.Name
-				recordBytes := storagev1.OutboxProjectionClaimBytes(projection)
-				if len(claimed) == 0 && recordBytes > storagev1.MaxOutboxClaimBytes {
-					return nil, storagev1.TooLargeError{What: "outbox projection " + projection.ID,
-						Size: int64(recordBytes), Limit: storagev1.MaxOutboxClaimBytes}
-				}
-				if claimBytes+recordBytes > storagev1.MaxOutboxClaimBytes {
-					break
-				}
-				claimBytes += recordBytes
-				if _, err := tx.Exec(ctx, `UPDATE outbox_projections SET state = 'Delivering', attempts = attempts + 1,
-						lease_owner = $2, lease_expires_at = $3, controller_epoch_name = $4, controller_epoch = $5,
-						version = version + 1, updated_at = $6
-					WHERE id = $1`, projection.ID, workerID, leaseExpiry, fence.Name, fence.Epoch, claimAt); err != nil {
-					return nil, fmt.Errorf("claim outbox projection %q: %w", projection.ID, err)
-				}
-				projection.Attempts++
-				expires := leaseExpiresAt
-				projection.LeaseExpiresAt = &expires
-				projection.ControllerEpoch = fence.Epoch
-				projection.Version++
-				projection.UpdatedAt = now
-				claimed = append(claimed, projection)
+			if len(leased) != len(ids) {
+				return nil, fmt.Errorf("claim outbox projections: leased %d of the %d selected", len(leased), len(ids))
 			}
-			return claimed, nil
+			position := make(map[string]int, len(ids))
+			for i, id := range ids {
+				position[id] = i
+			}
+			slices.SortFunc(leased, func(a, b storagev1.OutboxProjection) int {
+				return position[a.ID] - position[b.ID]
+			})
+			return leased, nil
 		})
+}
+
+// selectOutboxClaim returns, in order, the IDs of the candidates the query
+// selects that fit the claim's byte budget: the claim bytes of each
+// candidate as workerID leases it under the fence name. The query selects
+// outboxColumns without the payload, followed by the payload's length. A
+// first candidate larger than the budget alone is ErrTooLarge.
+func selectOutboxClaim(
+	ctx context.Context, tx pgx.Tx, query string, claimAt string, limit int, workerID, fenceName string,
+) ([]string, error) {
+	rows, err := tx.Query(ctx, query, claimAt, limit)
+	if err != nil {
+		return nil, fmt.Errorf("read claimable outbox projections: %w", err)
+	}
+	type candidate struct {
+		projection   storagev1.OutboxProjection
+		payloadBytes int
+	}
+	candidates, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (candidate, error) {
+		var c candidate
+		var err error
+		c.projection, err = scanOutboxProjection(row, &c.payloadBytes)
+		return c, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read claimable outbox projections: %w", err)
+	}
+	var ids []string
+	claimBytes := 0
+	for _, c := range candidates {
+		leased := c.projection
+		leased.State = storagev1.OutboxProjectionDelivering
+		leased.LeaseOwner = workerID
+		leased.ControllerEpochName = fenceName
+		// The claim bytes count the payload by its length.
+		recordBytes := storagev1.OutboxProjectionClaimBytes(leased) + c.payloadBytes
+		if len(ids) == 0 && recordBytes > storagev1.MaxOutboxClaimBytes {
+			return nil, storagev1.TooLargeError{What: "outbox projection " + leased.ID,
+				Size: int64(recordBytes), Limit: storagev1.MaxOutboxClaimBytes}
+		}
+		if claimBytes+recordBytes > storagev1.MaxOutboxClaimBytes {
+			break
+		}
+		claimBytes += recordBytes
+		ids = append(ids, leased.ID)
+	}
+	return ids, nil
 }
 
 // CompleteOutboxProjectionRecord implements
@@ -325,6 +375,9 @@ func (s *Store) CompleteOutboxProjectionRecord(
 ) (*storagev1.OutboxProjection, error) {
 	return writeOperation(ctx, s, "CompleteOutboxProjectionRecord", &request.Fence,
 		func(ctx context.Context, tx pgx.Tx, now time.Time) (*storagev1.OutboxProjection, error) {
+			// A retry that leaves both of its times to the database clock
+			// gets a later clock reading when it is repeated.
+			clockSchedule := request.UpdatedAt.IsZero() && request.AvailableAt.IsZero()
 			request, err := normalizeOutboxCompletion(request, now)
 			if err != nil {
 				return nil, err
@@ -337,6 +390,11 @@ func (s *Store) CompleteOutboxProjectionRecord(
 				if projection.LastOperationDigest != request.OperationDigest {
 					return nil, storagev1.ConflictErrorf("outbox completion operation %q was reused with a different digest",
 						request.OperationID)
+				}
+				// The stored schedule stands for a repeat that left it to
+				// the database clock.
+				if clockSchedule {
+					request.AvailableAt = projection.AvailableAt
 				}
 				if outboxCompletionMatches(projection, request) {
 					return &projection, nil
@@ -491,9 +549,10 @@ func (s *Store) CountUnsettledOutboxProjections(ctx context.Context) (int64, err
 
 // ActivateSessionTurnProjection implements storagev1.SessionTurnRecordStore:
 // it makes a finalized SessionTurn's terminal projection, enqueued at a
-// deferred availability, available for delivery. A repeat, or an
-// activation already applied at the same availability, returns the
-// projection; one claimed before its activation is a conflict.
+// deferred availability, available for delivery. The request must name the
+// projection the turn recorded. A repeat, even after the projection's
+// delivery, or an activation already applied at the same availability,
+// returns the projection; one claimed before its activation is a conflict.
 func (s *Store) ActivateSessionTurnProjection(
 	ctx context.Context, request storagev1.ActivateSessionTurnProjectionRequest,
 ) (*storagev1.OutboxProjection, error) {
@@ -510,18 +569,31 @@ func (s *Store) ActivateSessionTurnProjection(
 			if turn.State != storagev1.SessionTurnFinalized || turn.FinalizationDigest != request.FinalizationDigest {
 				return nil, storagev1.ConflictErrorf("session turn %q is not finalized with the expected digest", request.TurnID)
 			}
-			projection, err := readOutboxProjection(ctx, tx, request.ProjectionID, true)
+			// The request names the terminal projection the turn recorded.
+			if request.ProjectionID != turn.ProjectionID || request.ExpectedAggregateKind != sessionTurnAggregateKind ||
+				request.ExpectedProjectionKind != turn.ProjectionKind || request.ExpectedPayloadDigest != turn.ProjectionDigest {
+				return nil, storagev1.ConflictErrorf("outbox projection %q is not the terminal projection of SessionTurn %q",
+					request.ProjectionID, request.TurnID)
+			}
+			var activationDigest string
+			projection, err := scanOutboxProjection(tx.QueryRow(ctx, `SELECT `+outboxProjectionColumns+`, activation_digest
+				FROM outbox_projections WHERE id = $1 FOR UPDATE`, request.ProjectionID), &activationDigest)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, storagev1.ErrNotFound
+			}
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf("read outbox projection %q: %w", request.ProjectionID, err)
 			}
 			if projection.AggregateKind != request.ExpectedAggregateKind || projection.AggregateID != request.TurnID ||
 				projection.ProjectionKind != request.ExpectedProjectionKind ||
 				projection.PayloadDigest != request.ExpectedPayloadDigest {
 				return nil, storagev1.ConflictErrorf("outbox projection %q does not match finalized SessionTurn", projection.ID)
 			}
+			// The activation is kept apart from the last operation, which a
+			// completion replaces, so a repeat is recognized after delivery.
 			operationID := "activate-session-turn:" + request.TurnID
-			if projection.LastOperationID == operationID {
-				if projection.LastOperationDigest != request.FinalizationDigest {
+			if activationDigest != "" {
+				if activationDigest != request.FinalizationDigest {
 					return nil, storagev1.ConflictErrorf("outbox activation operation %q was reused with a different digest", operationID)
 				}
 				return &projection, nil
@@ -543,8 +615,8 @@ func (s *Store) ActivateSessionTurnProjection(
 				return nil, err
 			}
 			if _, err := tx.Exec(ctx, `UPDATE outbox_projections SET available_at = $2, last_operation_id = $3,
-					last_operation_digest = $4, controller_epoch_name = $5, controller_epoch = $6, version = version + 1,
-					updated_at = $7
+					last_operation_digest = $4, activation_digest = $4, controller_epoch_name = $5, controller_epoch = $6,
+					version = version + 1, updated_at = $7
 				WHERE id = $1`, projection.ID, availableAt, operationID, request.FinalizationDigest,
 				request.Fence.Name, request.Fence.Epoch, updatedAt); err != nil {
 				return nil, fmt.Errorf("activate outbox projection %q: %w", projection.ID, err)

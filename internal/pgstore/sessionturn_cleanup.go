@@ -51,20 +51,32 @@ func checkCleanupTurns(ctx context.Context, tx pgx.Tx, intent storagev1.SessionC
 }
 
 // requireSettledTurnProjections refuses to delete the Session's turns while
-// a terminal outbox projection of one is neither delivered nor
-// dead-lettered.
+// an outbox projection of one is neither delivered nor dead-lettered, or
+// while a finalized turn's recorded terminal projection is missing: a turn
+// finalized before this adapter stored outbox projections has none, and a
+// cleanup could not archive it. Repeating that turn's finalization restores
+// the projection.
 func requireSettledTurnProjections(ctx context.Context, tx pgx.Tx, namespace, name string) error {
-	var unsettled bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM outbox_projections AS projection
-			JOIN session_turns AS turn ON projection.aggregate_kind = $3 AND projection.aggregate_id = turn.id
-			WHERE turn.namespace = $1 AND turn.session_name = $2 AND projection.state NOT IN ($4, $5))`,
+	var unsettled, missing bool
+	if err := tx.QueryRow(ctx, `SELECT
+			EXISTS (SELECT 1 FROM outbox_projections AS projection
+				JOIN session_turns AS turn ON projection.aggregate_kind = $3 AND projection.aggregate_id = turn.id
+				WHERE turn.namespace = $1 AND turn.session_name = $2 AND projection.state NOT IN ($4, $5)),
+			EXISTS (SELECT 1 FROM session_turns AS turn
+				WHERE turn.namespace = $1 AND turn.session_name = $2 AND turn.state = $6
+					AND NOT EXISTS (SELECT 1 FROM outbox_projections WHERE id = turn.projection_id))`,
 		namespace, name, sessionTurnAggregateKind, string(storagev1.OutboxProjectionDelivered),
-		string(storagev1.OutboxProjectionDeadLetter)).Scan(&unsettled); err != nil {
+		string(storagev1.OutboxProjectionDeadLetter), string(storagev1.SessionTurnFinalized)).
+		Scan(&unsettled, &missing); err != nil {
 		return fmt.Errorf("read the turn projections of session %s/%s: %w", namespace, name, err)
 	}
 	if unsettled {
 		return storagev1.ConflictErrorf("session %s/%s has turns whose terminal projections have not settled",
 			namespace, name)
+	}
+	if missing {
+		return storagev1.ConflictErrorf("session %s/%s has a finalized turn without its terminal projection; "+
+			"repeating the turn's finalization restores it", namespace, name)
 	}
 	return nil
 }
@@ -85,6 +97,52 @@ func deleteTurnProjections(ctx context.Context, tx pgx.Tx, namespace, name strin
 // cleanup receipt: its finalization evidence with its terminal projection
 // as it settled.
 func archiveCleanupTurns(ctx context.Context, tx pgx.Tx, intent storagev1.SessionCleanupIntent) error {
+	return eachTurnCleanupReceipt(ctx, tx, intent, func(turn storagev1.SessionTurn, receipt storagev1.SessionTurnCleanupReceipt) error {
+		encoded, err := json.Marshal(receipt)
+		if err != nil {
+			return fmt.Errorf("encode the cleanup receipt of Session turn %q: %w", turn.ID, err)
+		}
+		inserted, err := tx.Exec(ctx, `INSERT INTO session_turn_cleanup_receipts (turn_id, prompt_attempt_id, namespace,
+				session_name, session_uid, receipt_digest, receipt)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+			ON CONFLICT DO NOTHING`,
+			turn.ID, turn.PromptAttemptID, intent.Namespace, intent.SessionName, intent.SessionUID,
+			storagev1.CanonicalBytesDigest(encoded), encoded)
+		if err != nil {
+			return fmt.Errorf("archive Session turn cleanup receipt: %w", err)
+		}
+		if inserted.RowsAffected() != 1 {
+			return storagev1.ConflictErrorf("Session turn %q or its prompt attempt already has a cleanup receipt", turn.ID)
+		}
+		return nil
+	})
+}
+
+// requireArchivableTurns refuses a cleanup whose completion could not
+// archive one of the Session's turns: one whose receipt would not validate,
+// such as a turn whose terminal projection is not the canonical
+// TaskTerminalStatus projection, or whose turn or prompt attempt already has
+// a receipt. A preparation that passes it records a plan that can complete.
+func requireArchivableTurns(ctx context.Context, tx pgx.Tx, intent storagev1.SessionCleanupIntent) error {
+	return eachTurnCleanupReceipt(ctx, tx, intent, func(turn storagev1.SessionTurn, _ storagev1.SessionTurnCleanupReceipt) error {
+		var archived bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM session_turn_cleanup_receipts
+				WHERE turn_id = $1 OR prompt_attempt_id = $2)`, turn.ID, turn.PromptAttemptID).Scan(&archived); err != nil {
+			return fmt.Errorf("read the cleanup receipts of Session turn %q: %w", turn.ID, err)
+		}
+		if archived {
+			return storagev1.ConflictErrorf("Session turn %q or its prompt attempt already has a cleanup receipt", turn.ID)
+		}
+		return nil
+	})
+}
+
+// eachTurnCleanupReceipt builds, one at a time, the cleanup receipt of each
+// of the Session's turns, validated, and passes it to fn.
+func eachTurnCleanupReceipt(
+	ctx context.Context, tx pgx.Tx, intent storagev1.SessionCleanupIntent,
+	fn func(storagev1.SessionTurn, storagev1.SessionTurnCleanupReceipt) error,
+) error {
 	turns, err := listCleanupTurns(ctx, tx, intent)
 	if err != nil {
 		return err
@@ -109,23 +167,10 @@ func archiveCleanupTurns(ctx context.Context, tx pgx.Tx, intent storagev1.Sessio
 			ProjectionState: projection.State, DeliveryDigest: projection.DeliveryDigest, DeliveredAt: projection.DeliveredAt,
 		}
 		if err := receipt.Validate(intent.Namespace, intent.SessionName, turn.ID); err != nil {
+			return fmt.Errorf("session turn %q cannot be archived: %w", turn.ID, err)
+		}
+		if err := fn(turn, receipt); err != nil {
 			return err
-		}
-		encoded, err := json.Marshal(receipt)
-		if err != nil {
-			return fmt.Errorf("encode the cleanup receipt of Session turn %q: %w", turn.ID, err)
-		}
-		inserted, err := tx.Exec(ctx, `INSERT INTO session_turn_cleanup_receipts (turn_id, prompt_attempt_id, namespace,
-				session_name, session_uid, receipt_digest, receipt)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)
-			ON CONFLICT DO NOTHING`,
-			turn.ID, turn.PromptAttemptID, intent.Namespace, intent.SessionName, intent.SessionUID,
-			storagev1.CanonicalBytesDigest(encoded), encoded)
-		if err != nil {
-			return fmt.Errorf("archive Session turn cleanup receipt: %w", err)
-		}
-		if inserted.RowsAffected() != 1 {
-			return storagev1.ConflictErrorf("Session turn %q or its prompt attempt already has a cleanup receipt", turn.ID)
 		}
 	}
 	return nil
