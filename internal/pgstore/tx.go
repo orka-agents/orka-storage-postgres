@@ -86,7 +86,7 @@ func attemptTx(ctx context.Context, pool *pgxpool.Pool, options pgx.TxOptions, f
 	}
 	// A connection released inside a transaction is closed, not reused.
 	defer conn.Release()
-	tx := &pipelinedTx{conn: conn.Conn(), begin: beginSQL(options)}
+	tx := &pipelinedTx{conn: conn.Conn(), options: options}
 	if err := fn(ctx, tx); err != nil {
 		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackDeadline)
 		defer cancel()

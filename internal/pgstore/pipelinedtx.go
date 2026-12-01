@@ -2,84 +2,76 @@ package pgstore
 
 import (
 	"context"
-	"errors"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// beginSQL is the BEGIN statement of a transaction with options.
-func beginSQL(options pgx.TxOptions) string {
-	sql := "begin isolation level " + string(options.IsoLevel)
-	if options.AccessMode != "" {
-		sql += " " + string(options.AccessMode)
-	}
-	return sql
-}
-
-// pipelinedTx is a transaction on conn whose BEGIN is sent in one pipeline
-// with its first statement, so the BEGIN adds no round trip to the database.
-// A transaction that runs no statement sends nothing.
+// pipelinedTx is a transaction on conn that begins with its first
+// statement. pgx sends the BEGIN in one pipeline with that statement
+// (pgx.Batch.BeginTx), so the BEGIN adds no round trip to the database. From
+// then on every call goes to pgx's own transaction. A transaction that runs
+// no statement sends nothing.
 //
-// It serves the statements the Store's transactions run: Exec, Query,
-// QueryRow and SendBatch. CopyFrom and Prepare send the BEGIN on its own
-// first; nested transactions are not supported.
+// Exec, Query, QueryRow and SendBatch carry the BEGIN. CopyFrom, Prepare and
+// Begin send it on its own first. LargeObjects needs a statement before it.
 type pipelinedTx struct {
-	conn   *pgx.Conn
-	begin  string
-	begun  bool
-	closed bool
+	conn    *pgx.Conn
+	options pgx.TxOptions
+	// tx is pgx's transaction, once the BEGIN has been sent.
+	tx pgx.Tx
+	// ended is set by a Commit or Rollback before any statement.
+	ended bool
 }
 
 var _ pgx.Tx = (*pipelinedTx)(nil)
 
-// errTxClosed is returned by a statement after the transaction ended.
-var errTxClosed = pgx.ErrTxClosed
-
 // start sends the BEGIN and then the queued queries of batch, in one
 // pipeline, and returns the results of the queued queries.
-func (tx *pipelinedTx) start(ctx context.Context, batch *pgx.Batch) pgx.BatchResults {
-	pipelined := &pgx.Batch{QueuedQueries: make([]*pgx.QueuedQuery, 0, len(batch.QueuedQueries)+1)}
-	pipelined.Queue(tx.begin)
+func (t *pipelinedTx) start(ctx context.Context, batch *pgx.Batch) pgx.BatchResults {
+	pipelined := &pgx.Batch{}
+	pipelined.BeginTx(t.options)
 	pipelined.QueuedQueries = append(pipelined.QueuedQueries, batch.QueuedQueries...)
-	// The BEGIN may have run even if its result is lost, so the transaction
-	// counts as begun and ends with a ROLLBACK or COMMIT.
-	tx.begun = true
-	results := tx.conn.SendBatch(ctx, pipelined)
-	// An error here is the batch's error: every later result returns it too.
+	results := t.conn.SendBatch(ctx, pipelined)
+	t.tx = results.Tx()
+	// The BEGIN's result is the batch's first. An error there is the batch's
+	// error, which every later result returns too.
 	_, _ = results.Exec()
 	return results
 }
 
-// startOne sends the BEGIN with one statement.
-func (tx *pipelinedTx) startOne(ctx context.Context, sql string, args []any) pgx.BatchResults {
+// startWith sends the BEGIN with one statement.
+func (t *pipelinedTx) startWith(ctx context.Context, sql string, args []any) pgx.BatchResults {
 	batch := &pgx.Batch{}
 	batch.Queue(sql, args...)
-	return tx.start(ctx, batch)
+	return t.start(ctx, batch)
 }
 
-// ensureBegun sends the BEGIN on its own, for the statements that cannot
-// carry it.
-func (tx *pipelinedTx) ensureBegun(ctx context.Context) error {
-	if tx.closed {
-		return errTxClosed
+// begun returns pgx's transaction, sending the BEGIN on its own if no
+// statement has carried it yet.
+func (t *pipelinedTx) begun(ctx context.Context) (pgx.Tx, error) {
+	if t.tx != nil {
+		return t.tx, nil
 	}
-	if tx.begun {
-		return nil
+	if t.ended {
+		return nil, pgx.ErrTxClosed
 	}
-	tx.begun = true
-	_, err := tx.conn.Exec(ctx, tx.begin)
-	return err
+	tx, err := t.conn.BeginTx(ctx, t.options)
+	if err != nil {
+		return nil, err
+	}
+	t.tx = tx
+	return tx, nil
 }
 
-func (tx *pipelinedTx) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
-	if tx.closed {
-		return pgconn.CommandTag{}, errTxClosed
+func (t *pipelinedTx) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	if t.tx != nil {
+		return t.tx.Exec(ctx, sql, args...)
 	}
-	if tx.begun {
-		return tx.conn.Exec(ctx, sql, args...)
+	if t.ended {
+		return pgconn.CommandTag{}, pgx.ErrTxClosed
 	}
-	results := tx.startOne(ctx, sql, args)
+	results := t.startWith(ctx, sql, args)
 	tag, err := results.Exec()
 	if closeErr := results.Close(); err == nil {
 		err = closeErr
@@ -87,14 +79,14 @@ func (tx *pipelinedTx) Exec(ctx context.Context, sql string, args ...any) (pgcon
 	return tag, err
 }
 
-func (tx *pipelinedTx) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
-	if tx.closed {
-		return nil, errTxClosed
+func (t *pipelinedTx) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	if t.tx != nil {
+		return t.tx.Query(ctx, sql, args...)
 	}
-	if tx.begun {
-		return tx.conn.Query(ctx, sql, args...)
+	if t.ended {
+		return nil, pgx.ErrTxClosed
 	}
-	results := tx.startOne(ctx, sql, args)
+	results := t.startWith(ctx, sql, args)
 	rows, err := results.Query()
 	if err != nil {
 		_ = results.Close()
@@ -103,100 +95,95 @@ func (tx *pipelinedTx) Query(ctx context.Context, sql string, args ...any) (pgx.
 	return &pipelinedRows{Rows: rows, results: results}, nil
 }
 
-func (tx *pipelinedTx) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
-	if tx.closed {
-		return errRow{err: errTxClosed}
+func (t *pipelinedTx) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	if t.tx != nil {
+		return t.tx.QueryRow(ctx, sql, args...)
 	}
-	if tx.begun {
-		return tx.conn.QueryRow(ctx, sql, args...)
+	if t.ended {
+		return errRow{err: pgx.ErrTxClosed}
 	}
-	results := tx.startOne(ctx, sql, args)
+	results := t.startWith(ctx, sql, args)
 	return pipelinedRow{row: results.QueryRow(), results: results}
 }
 
-func (tx *pipelinedTx) SendBatch(ctx context.Context, batch *pgx.Batch) pgx.BatchResults {
-	if tx.closed {
-		return errBatchResults{err: errTxClosed}
+func (t *pipelinedTx) SendBatch(ctx context.Context, batch *pgx.Batch) pgx.BatchResults {
+	if t.tx != nil {
+		return t.tx.SendBatch(ctx, batch)
 	}
-	if tx.begun {
-		return tx.conn.SendBatch(ctx, batch)
+	if t.ended {
+		return pgx.FailedBatchResults(batch, pgx.ErrTxClosed)
 	}
-	return tx.start(ctx, batch)
+	return t.start(ctx, batch)
 }
 
-func (tx *pipelinedTx) CopyFrom(
+func (t *pipelinedTx) CopyFrom(
 	ctx context.Context, table pgx.Identifier, columns []string, source pgx.CopyFromSource,
 ) (int64, error) {
-	if err := tx.ensureBegun(ctx); err != nil {
+	tx, err := t.begun(ctx)
+	if err != nil {
 		return 0, err
 	}
-	return tx.conn.CopyFrom(ctx, table, columns, source)
+	return tx.CopyFrom(ctx, table, columns, source)
 }
 
-func (tx *pipelinedTx) Prepare(ctx context.Context, name, sql string) (*pgconn.StatementDescription, error) {
-	if err := tx.ensureBegun(ctx); err != nil {
+func (t *pipelinedTx) Prepare(ctx context.Context, name, sql string) (*pgconn.StatementDescription, error) {
+	tx, err := t.begun(ctx)
+	if err != nil {
 		return nil, err
 	}
-	return tx.conn.Prepare(ctx, name, sql)
+	return tx.Prepare(ctx, name, sql)
 }
 
-// Begin would start a nested transaction, which no Store transaction uses.
-func (tx *pipelinedTx) Begin(context.Context) (pgx.Tx, error) {
-	return nil, errors.New("pgstore: nested transactions are not supported")
-}
-
-// LargeObjects is not supported: no Store transaction uses large objects.
-func (tx *pipelinedTx) LargeObjects() pgx.LargeObjects { return pgx.LargeObjects{} }
-
-func (tx *pipelinedTx) Conn() *pgx.Conn { return tx.conn }
-
-// Commit commits the transaction, as pgx's own transactions do: a COMMIT
-// that the server answers with ROLLBACK is pgx.ErrTxCommitRollback, and a
-// failed COMMIT that leaves the connection in a transaction closes it.
-func (tx *pipelinedTx) Commit(ctx context.Context) error {
-	if tx.closed {
-		return errTxClosed
-	}
-	tx.closed = true
-	if !tx.begun {
-		return nil
-	}
-	tag, err := tx.conn.Exec(ctx, "commit")
+func (t *pipelinedTx) Begin(ctx context.Context) (pgx.Tx, error) {
+	tx, err := t.begun(ctx)
 	if err != nil {
-		if tx.conn.PgConn().TxStatus() != 'I' {
-			_ = tx.conn.Close(ctx)
-		}
-		return err
+		return nil, err
 	}
-	if tag.String() == "ROLLBACK" {
-		return pgx.ErrTxCommitRollback
+	return tx.Begin(ctx)
+}
+
+// LargeObjects returns the transaction's large objects. It has no context
+// to send the BEGIN with, so a statement must run before it.
+func (t *pipelinedTx) LargeObjects() pgx.LargeObjects {
+	if t.tx == nil {
+		return pgx.LargeObjects{}
 	}
+	return t.tx.LargeObjects()
+}
+
+func (t *pipelinedTx) Conn() *pgx.Conn { return t.conn }
+
+func (t *pipelinedTx) Commit(ctx context.Context) error {
+	if t.tx != nil {
+		return t.tx.Commit(ctx)
+	}
+	return t.end()
+}
+
+func (t *pipelinedTx) Rollback(ctx context.Context) error {
+	if t.tx != nil {
+		return t.tx.Rollback(ctx)
+	}
+	return t.end()
+}
+
+// end ends a transaction that sent no statement, so nothing reaches the
+// server.
+func (t *pipelinedTx) end() error {
+	if t.ended {
+		return pgx.ErrTxClosed
+	}
+	t.ended = true
 	return nil
 }
 
-// Rollback rolls the transaction back. A failed ROLLBACK leaves the
-// connection in an unknown state, so it closes the connection.
-func (tx *pipelinedTx) Rollback(ctx context.Context) error {
-	if tx.closed {
-		return errTxClosed
-	}
-	tx.closed = true
-	if !tx.begun {
-		return nil
-	}
-	if _, err := tx.conn.Exec(ctx, "rollback"); err != nil {
-		_ = tx.conn.Close(ctx)
-		return err
-	}
-	return nil
-}
-
-// pipelinedRows are the rows of a transaction's first statement. They end
-// its pipeline when they are read to the end or closed.
+// pipelinedRows are the rows of a transaction's first statement. They close
+// its pipeline when they are read to the end or closed, so the transaction
+// can run its next statement.
 type pipelinedRows struct {
 	pgx.Rows
 	results pgx.BatchResults
-	ended   bool
+	closed  bool
 	err     error
 }
 
@@ -209,10 +196,10 @@ func (r *pipelinedRows) Next() bool {
 }
 
 func (r *pipelinedRows) Close() {
-	if r.ended {
+	if r.closed {
 		return
 	}
-	r.ended = true
+	r.closed = true
 	r.Rows.Close()
 	r.err = r.results.Close()
 }
@@ -224,7 +211,7 @@ func (r *pipelinedRows) Err() error {
 	return r.err
 }
 
-// pipelinedRow is the row of a transaction's first statement. Scan ends
+// pipelinedRow is the row of a transaction's first statement. Scan closes
 // its pipeline.
 type pipelinedRow struct {
 	row     pgx.Row
@@ -243,12 +230,3 @@ func (r pipelinedRow) Scan(dest ...any) error {
 type errRow struct{ err error }
 
 func (r errRow) Scan(...any) error { return r.err }
-
-// errBatchResults are the results of a batch that was not sent.
-type errBatchResults struct{ err error }
-
-func (r errBatchResults) Exec() (pgconn.CommandTag, error) { return pgconn.CommandTag{}, r.err }
-func (r errBatchResults) Query() (pgx.Rows, error)         { return nil, r.err }
-func (r errBatchResults) QueryRow() pgx.Row                { return errRow(r) }
-func (r errBatchResults) Close() error                     { return r.err }
-func (r errBatchResults) Tx() pgx.Tx                       { return nil }
