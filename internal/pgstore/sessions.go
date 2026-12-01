@@ -14,7 +14,10 @@ import (
 // write reads it with lockSession, which holds the row until the write
 // commits.
 type sessionGuard struct {
-	sessionType         string
+	sessionType string
+	// ownerType is gatewayOwner for a Session a Gateway event's admission
+	// created.
+	ownerType           string
 	activeTask          string
 	activeTaskUID       string
 	activeTaskExpiresAt *time.Time
@@ -42,12 +45,12 @@ func (g sessionGuard) chatTurnLive(now time.Time) bool {
 func lockSession(ctx context.Context, tx pgx.Tx, namespace, name string) (sessionGuard, error) {
 	var guard sessionGuard
 	var taskExpiresAt, turnExpiresAt *string
-	err := tx.QueryRow(ctx, `SELECT session_type, active_task, active_task_uid, active_task_expires_at,
+	err := tx.QueryRow(ctx, `SELECT session_type, owner_type, active_task, active_task_uid, active_task_expires_at,
 			chat_turn_id, chat_turn_expires_at, message_count, control_session_uid,
 			EXISTS (SELECT 1 FROM session_cleanup_intents AS intent
 				WHERE intent.namespace = session.namespace AND intent.session_name = session.name)
 		FROM sessions AS session WHERE namespace = $1 AND name = $2 FOR NO KEY UPDATE OF session`, namespace, name).Scan(
-		&guard.sessionType, &guard.activeTask, &guard.activeTaskUID, &taskExpiresAt,
+		&guard.sessionType, &guard.ownerType, &guard.activeTask, &guard.activeTaskUID, &taskExpiresAt,
 		&guard.chatTurnID, &turnExpiresAt, &guard.messageCount, &guard.controlSessionUID, &guard.cleanupPending)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return sessionGuard{}, storagev1.ErrNotFound
@@ -300,6 +303,12 @@ func (s *Store) DeleteSession(ctx context.Context, namespace, name string, now t
 			} else if pending {
 				return noResult{}, storagev1.ConflictErrorf("session %s/%s is being deleted", namespace, name)
 			}
+			if err := requireNoPendingGatewayEvents(ctx, tx, namespace, name); err != nil {
+				if exists && guard.sessionType == storagev1.SessionTypeGateway {
+					return noResult{}, errors.Join(err, storagev1.ErrGatewayOwnedSession)
+				}
+				return noResult{}, err
+			}
 			if exists && guard.sessionType == storagev1.SessionTypeGateway {
 				return noResult{}, storagev1.ErrGatewayOwnedSession
 			}
@@ -340,6 +349,21 @@ func (s *Store) DeleteSession(ctx context.Context, namespace, name string, now t
 	return err
 }
 
+// requireNoPendingGatewayEvents refuses to remove a Session that still has
+// Gateway events to dispatch or answer, even one already gone.
+func requireNoPendingGatewayEvents(ctx context.Context, tx pgx.Tx, namespace, name string) error {
+	var pending bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM gateway_events
+		WHERE namespace = $1 AND session_name = $2 AND state = ANY($3))`,
+		namespace, name, gatewayPendingStates).Scan(&pending); err != nil {
+		return fmt.Errorf("read the gateway events of session %s/%s: %w", namespace, name, err)
+	}
+	if pending {
+		return storagev1.ConflictErrorf("session %s/%s has pending Gateway events", namespace, name)
+	}
+	return nil
+}
+
 // requireSettledSessionTurns refuses to delete a Session with an open
 // SessionTurn, which recovery still needs, or with a publication-backed
 // turn, whose continuation may still own a branch claim the Session's
@@ -377,6 +401,11 @@ func (s *Store) AcquireLock(ctx context.Context, namespace, name, taskName, task
 			if err := rejectLegacyNativeSession(ctx, tx, namespace, name); err != nil {
 				return noResult{}, err
 			}
+			if guard.ownerType == gatewayOwner {
+				if err := requireGatewayTaskOwner(ctx, tx, namespace, name, taskName, taskUID); err != nil {
+					return noResult{}, err
+				}
+			}
 			if guard.cleanupPending {
 				return noResult{}, storagev1.ConflictErrorf("session %s/%s is being deleted", namespace, name)
 			}
@@ -392,6 +421,31 @@ func (s *Store) AcquireLock(ctx context.Context, namespace, name, taskName, task
 			return noResult{}, nil
 		})
 	return err
+}
+
+// requireGatewayTaskOwner refuses the lock of a Gateway-owned Session to a
+// Task incarnation that the Session's latest event for the Task did not
+// create. While the event's dispatcher has yet to link the Task, the lock
+// is ErrNotReady.
+func requireGatewayTaskOwner(ctx context.Context, tx pgx.Tx, namespace, name, taskName, taskUID string) error {
+	if taskUID == "" {
+		return storagev1.ValidationErrorf("gateway-owned session %s/%s requires an admitted Task identity", namespace, name)
+	}
+	var state, storedUID string
+	err := tx.QueryRow(ctx, `SELECT state, task_uid FROM gateway_events
+		WHERE namespace = $1 AND session_name = $2 AND task_name = $3
+		ORDER BY created_at DESC, id DESC LIMIT 1`, namespace, name, taskName).Scan(&state, &storedUID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("read the gateway event of task %s/%s: %w", namespace, taskName, err)
+	}
+	if err == nil && storagev1.GatewayEventState(state) == storagev1.GatewayEventDispatching && storedUID == "" {
+		return fmt.Errorf("%w: gateway Task ownership linkage is pending", storagev1.ErrNotReady)
+	}
+	if err != nil || storagev1.GatewayEventState(state) != storagev1.GatewayEventTaskCreated || storedUID != taskUID {
+		return storagev1.ValidationErrorf("task %s/%s is not the admitted owner of gateway session %s/%s",
+			namespace, taskName, namespace, name)
+	}
+	return nil
 }
 
 // ReleaseLock implements storagev1.SessionStore: it clears the lock only for

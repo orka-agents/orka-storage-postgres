@@ -64,6 +64,10 @@ func appendSessionMessages(
 	if err := rejectLegacyNativeSession(ctx, tx, namespace, name); err != nil {
 		return err
 	}
+	// A Gateway Session's transcript grows only through its events.
+	if guard.ownerType == gatewayOwner {
+		return storagev1.ConflictErrorf("session %s/%s is owned by a Gateway", namespace, name)
+	}
 	if owner != nil {
 		if err := verifySessionOwner(guard, *owner); err != nil {
 			return err
