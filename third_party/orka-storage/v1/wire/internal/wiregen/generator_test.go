@@ -440,8 +440,7 @@ func TestModelCoversTheMappedFamilies(t *testing.T) {
 		"ListUsageTasksInSessions", "PruneUsage", "ListTaskCounterObservations", "CreateSealedAgentExecutionSnapshot",
 		"GetSealedAgentExecutionSnapshot", "ListSealedAgentExecutionSnapshots", "DeleteAgentExecutionSnapshots",
 		"ListAgentExecutionSnapshotMetadataBefore", "CountAgentExecutionSnapshotReferences", "DeleteAgentExecutionSnapshot",
-		"GetSealedNativeSession", "SaveSealedNativeSession", "StageSealedNativeSessionImport", "ListSealedNativeSessions",
-		"UpsertRepositoryMonitor",
+		"GetSealedNativeSession", "SaveSealedNativeSession", "StageSealedNativeSessionImport", "ListSealedNativeSessions", "UpsertRepositoryMonitor",
 		"GetRepositoryMonitor", "DeleteRepositoryMonitor", "CreateMonitorRun", "UpdateMonitorRun", "GetMonitorRun",
 		"ListMonitorRuns", "UpsertMonitorItem", "GetMonitorItem", "ListMonitorItems", "CreateWorkAction",
 		"UpdateWorkAction", "GetWorkAction", "ListWorkActions", "CancelWorkActions", "MarkWorkActionRetryPending",
@@ -473,7 +472,8 @@ func TestModelCoversTheMappedFamilies(t *testing.T) {
 		"CreateSessionTurnRecordRequest", "SealedNativeSession", "SessionTurnFinalizationBasis",
 		"SealedNativeSessionFinalization", "SealedSessionTurnFinalization", "ActivateSessionTurnProjectionRequest",
 		"UsageWorkRequest", "UsageTask", "UsageRequester", "UsageGatewayOwner", "UsageTaskPhase", "UsagePRLink",
-		"UsagePullRequest", "UsageFilter", "UsageData", "AgentExecutionSnapshotKey", "SealedAgentExecutionSnapshot", "SealedAgentExecutionSnapshotPage",
+		"UsagePullRequest", "UsageFilter", "UsageData",
+		"AgentExecutionSnapshotKey", "SealedAgentExecutionSnapshot", "SealedAgentExecutionSnapshotPage",
 		"AgentExecutionSnapshotMetadata", "AgentExecutionSnapshotReferenceCounts", "SaveSealedNativeSessionRequest",
 		"NativeSessionImportReceipt", "StageSealedNativeSessionImportRequest", "SealedNativeSessionPage",
 		"RepositoryMonitorRecord", "MonitorRun", "MonitorRunFilter", "MonitorItem", "MonitorItemFilter", "WorkAction",
@@ -666,36 +666,6 @@ func TestGenerationStreamsNestedNativeSessionBlobs(t *testing.T) {
 	}
 }
 
-func TestModelListsUnservedFamilies(t *testing.T) {
-	m := realModel(t)
-	stubs := map[string]string{}
-	for _, method := range m.unserved {
-		stubs[method.name] = method.family
-	}
-	for _, svc := range m.services {
-		for _, method := range svc.methods {
-			if family, ok := stubs[method.name]; ok {
-				t.Errorf("method %s has an RPC and a stub for family %s", method.name, family)
-			}
-			if method.family == "" {
-				t.Errorf("method %s has no family", method.name)
-			}
-		}
-	}
-	families := map[string]*family{}
-	for _, fam := range m.families {
-		families[fam.name] = fam
-	}
-	for name, familyName := range stubs {
-		if fam, ok := families[familyName]; !ok || fam.since != 0 {
-			t.Errorf("stub %s names family %s, which is not an unserved family", name, familyName)
-		}
-	}
-	if fam := families["ArtifactStore"]; fam == nil || fam.since < 1 {
-		t.Errorf("ArtifactStore is not wholly on the wire: %+v", fam)
-	}
-}
-
 func blobBytesField(name string, number int32) *descriptorpb.FieldDescriptorProto {
 	field := &descriptorpb.FieldDescriptorProto{Name: new(name), Number: new(number),
 		JsonName: new(name), Type: descriptorpb.FieldDescriptorProto_TYPE_BYTES.Enum(),
@@ -813,5 +783,35 @@ func TestGenerationStreamsSealedRecords(t *testing.T) {
 		if method := methods[name]; method == nil || method.itemBlobs != want {
 			t.Errorf("%s's items carry blobs: want %v", name, want)
 		}
+	}
+}
+
+func TestModelListsUnservedFamilies(t *testing.T) {
+	m := realModel(t)
+	stubs := map[string]string{}
+	for _, method := range m.unserved {
+		stubs[method.name] = method.family
+	}
+	for _, svc := range m.services {
+		for _, method := range svc.methods {
+			if family, ok := stubs[method.name]; ok {
+				t.Errorf("method %s has an RPC and a stub for family %s", method.name, family)
+			}
+			if method.family == "" {
+				t.Errorf("method %s has no family", method.name)
+			}
+		}
+	}
+	families := map[string]*family{}
+	for _, fam := range m.families {
+		families[fam.name] = fam
+	}
+	for name, familyName := range stubs {
+		if fam, ok := families[familyName]; !ok || fam.since != 0 {
+			t.Errorf("stub %s names family %s, which is not an unserved family", name, familyName)
+		}
+	}
+	if fam := families["ArtifactStore"]; fam == nil || fam.since < 1 {
+		t.Errorf("ArtifactStore is not wholly on the wire: %+v", fam)
 	}
 }

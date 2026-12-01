@@ -18,31 +18,31 @@ service ExecutionSnapshots {
 
   rpc CreateSealedAgentExecutionSnapshot(stream CreateSealedAgentExecutionSnapshotRequest) returns (CreateSealedAgentExecutionSnapshotResponse) {
     option (kind) = METHOD_KIND_WRITE;
-    option (rpc_since) = 9;
+    option (rpc_since) = 10;
   }
   rpc GetSealedAgentExecutionSnapshot(GetSealedAgentExecutionSnapshotRequest) returns (stream GetSealedAgentExecutionSnapshotResponse) {
     option (kind) = METHOD_KIND_READ;
-    option (rpc_since) = 9;
+    option (rpc_since) = 10;
   }
   rpc ListSealedAgentExecutionSnapshots(ListSealedAgentExecutionSnapshotsRequest) returns (stream ListSealedAgentExecutionSnapshotsResponse) {
     option (kind) = METHOD_KIND_READ;
-    option (rpc_since) = 9;
+    option (rpc_since) = 10;
   }
   rpc DeleteAgentExecutionSnapshots(DeleteAgentExecutionSnapshotsRequest) returns (DeleteAgentExecutionSnapshotsResponse) {
     option (kind) = METHOD_KIND_WRITE;
-    option (rpc_since) = 9;
+    option (rpc_since) = 10;
   }
   rpc ListAgentExecutionSnapshotMetadataBefore(ListAgentExecutionSnapshotMetadataBeforeRequest) returns (stream ListAgentExecutionSnapshotMetadataBeforeResponse) {
     option (kind) = METHOD_KIND_READ;
-    option (rpc_since) = 9;
+    option (rpc_since) = 10;
   }
   rpc CountAgentExecutionSnapshotReferences(CountAgentExecutionSnapshotReferencesRequest) returns (CountAgentExecutionSnapshotReferencesResponse) {
     option (kind) = METHOD_KIND_READ;
-    option (rpc_since) = 9;
+    option (rpc_since) = 10;
   }
   rpc DeleteAgentExecutionSnapshot(DeleteAgentExecutionSnapshotRequest) returns (DeleteAgentExecutionSnapshotResponse) {
     option (kind) = METHOD_KIND_WRITE;
-    option (rpc_since) = 9;
+    option (rpc_since) = 10;
   }
 }
 

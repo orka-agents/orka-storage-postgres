@@ -973,13 +973,20 @@ const file_orka_storage_v1_snapshots_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\v2*.orka.storage.v1.AgentExecutionSnapshotKeyR\x03key\"&\n" +
 	"$DeleteAgentExecutionSnapshotResponse2\xff\t\n" +
 	"\x12ExecutionSnapshots\x12\xa9\x01\n" +
-	"\"CreateSealedAgentExecutionSnapshot\x12:.orka.storage.v1.CreateSealedAgentExecutionSnapshotRequest\x1a;.orka.storage.v1.CreateSealedAgentExecutionSnapshotResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\t(\x01\x12\xa0\x01\n" +
-	"\x1fGetSealedAgentExecutionSnapshot\x127.orka.storage.v1.GetSealedAgentExecutionSnapshotRequest\x1a8.orka.storage.v1.GetSealedAgentExecutionSnapshotResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\t0\x01\x12\xa6\x01\n" +
-	"!ListSealedAgentExecutionSnapshots\x129.orka.storage.v1.ListSealedAgentExecutionSnapshotsRequest\x1a:.orka.storage.v1.ListSealedAgentExecutionSnapshotsResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\t0\x01\x12\x98\x01\n" +
-	"\x1dDeleteAgentExecutionSnapshots\x125.orka.storage.v1.DeleteAgentExecutionSnapshotsRequest\x1a6.orka.storage.v1.DeleteAgentExecutionSnapshotsResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\t\x12\xbb\x01\n" +
-	"(ListAgentExecutionSnapshotMetadataBefore\x12@.orka.storage.v1.ListAgentExecutionSnapshotMetadataBeforeRequest\x1aA.orka.storage.v1.ListAgentExecutionSnapshotMetadataBeforeResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\t0\x01\x12\xb0\x01\n" +
-	"%CountAgentExecutionSnapshotReferences\x12=.orka.storage.v1.CountAgentExecutionSnapshotReferencesRequest\x1a>.orka.storage.v1.CountAgentExecutionSnapshotReferencesResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\t\x12\x95\x01\n" +
-	"\x1cDeleteAgentExecutionSnapshot\x124.orka.storage.v1.DeleteAgentExecutionSnapshotRequest\x1a5.orka.storage.v1.DeleteAgentExecutionSnapshotResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\t\x1aM\xca\xf3\x18!SealedAgentExecutionSnapshotStore\xca\xf3\x18$AgentExecutionSnapshotLifecycleStoreBEZCgithub.com/orka-agents/orka/pkg/storage/v1/wire/storagepb;storagepbb\x06proto3"
+	"\"CreateSealedAgentExecutionSnapshot\x12:.orka.storage.v1.CreateSealedAgentExecutionSnapshotRequest\x1a;.orka.storage.v1.CreateSealedAgentExecutionSnapshotResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\n" +
+	"(\x01\x12\xa0\x01\n" +
+	"\x1fGetSealedAgentExecutionSnapshot\x127.orka.storage.v1.GetSealedAgentExecutionSnapshotRequest\x1a8.orka.storage.v1.GetSealedAgentExecutionSnapshotResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\n" +
+	"0\x01\x12\xa6\x01\n" +
+	"!ListSealedAgentExecutionSnapshots\x129.orka.storage.v1.ListSealedAgentExecutionSnapshotsRequest\x1a:.orka.storage.v1.ListSealedAgentExecutionSnapshotsResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\n" +
+	"0\x01\x12\x98\x01\n" +
+	"\x1dDeleteAgentExecutionSnapshots\x125.orka.storage.v1.DeleteAgentExecutionSnapshotsRequest\x1a6.orka.storage.v1.DeleteAgentExecutionSnapshotsResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\n" +
+	"\x12\xbb\x01\n" +
+	"(ListAgentExecutionSnapshotMetadataBefore\x12@.orka.storage.v1.ListAgentExecutionSnapshotMetadataBeforeRequest\x1aA.orka.storage.v1.ListAgentExecutionSnapshotMetadataBeforeResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\n" +
+	"0\x01\x12\xb0\x01\n" +
+	"%CountAgentExecutionSnapshotReferences\x12=.orka.storage.v1.CountAgentExecutionSnapshotReferencesRequest\x1a>.orka.storage.v1.CountAgentExecutionSnapshotReferencesResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\n" +
+	"\x12\x95\x01\n" +
+	"\x1cDeleteAgentExecutionSnapshot\x124.orka.storage.v1.DeleteAgentExecutionSnapshotRequest\x1a5.orka.storage.v1.DeleteAgentExecutionSnapshotResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\n" +
+	"\x1aM\xca\xf3\x18!SealedAgentExecutionSnapshotStore\xca\xf3\x18$AgentExecutionSnapshotLifecycleStoreBEZCgithub.com/orka-agents/orka/pkg/storage/v1/wire/storagepb;storagepbb\x06proto3"
 
 var (
 	file_orka_storage_v1_snapshots_proto_rawDescOnce sync.Once

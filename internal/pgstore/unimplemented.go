@@ -21,6 +21,12 @@ func UnimplementedMethods() []string {
 	return slices.Clone(unimplementedMethods)
 }
 
+// UnimplementedMethods implements wire.PartialProvider: the wire server
+// declares in Describe only the families none of whose methods are listed.
+func (s *Store) UnimplementedMethods() []string {
+	return UnimplementedMethods()
+}
+
 // unimplemented is the error of a contract method this adapter has not
 // ported yet. It is ErrIncompatible: the adapter cannot serve the method, and
 // nothing was committed.
