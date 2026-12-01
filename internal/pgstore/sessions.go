@@ -307,6 +307,9 @@ func (s *Store) DeleteSession(ctx context.Context, namespace, name string, now t
 				if err := requireSettledSessionTurns(ctx, tx, namespace, name); err != nil {
 					return noResult{}, err
 				}
+				if err := requireSettledTurnProjections(ctx, tx, namespace, name); err != nil {
+					return noResult{}, err
+				}
 			}
 			if err := advanceTaskDataCleanup(ctx, tx, namespace); err != nil {
 				return noResult{}, err
@@ -318,6 +321,9 @@ func (s *Store) DeleteSession(ctx context.Context, namespace, name string, now t
 			}
 			if !exists {
 				return noResult{}, nil
+			}
+			if err := deleteTurnProjections(ctx, tx, namespace, name); err != nil {
+				return noResult{}, err
 			}
 			if _, err := tx.Exec(ctx, `DELETE FROM session_turns WHERE namespace = $1 AND session_name = $2`,
 				namespace, name); err != nil {

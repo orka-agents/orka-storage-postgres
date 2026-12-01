@@ -46,7 +46,7 @@ func finalization(epoch storagev1.ControllerEpochFence, name, label string) stor
 		ExpectedTurnVersion: 1, FinalizationDigest: testDigest("finalization " + label),
 		TerminalKind: storagev1.SessionTurnAssistantResult, TerminalContent: "the answer",
 		Projection: storagev1.OutboxProjection{
-			ID: "projection-" + id, AggregateKind: "SessionTurn", AggregateID: id,
+			ID: storagev1.CanonicalControlID("outbox", id, "TaskTerminalStatus"), AggregateKind: "SessionTurn", AggregateID: id,
 			ProjectionKind: "TaskTerminalStatus", Payload: payload, PayloadDigest: storagev1.CanonicalBytesDigest(payload),
 		},
 		FinalizedAt: requestTime.Add(time.Minute), UserMessageID: "user-" + label, TerminalMessageID: "terminal-" + label,
@@ -188,8 +188,10 @@ func TestSessionTurnBindings(t *testing.T) {
 	require.ErrorIs(t, err, storagev1.ErrNotFound)
 }
 
-// A Session with an open or publication-backed turn is not deleted; a
-// Session whose turns are finalized is deleted with them.
+// A Session with an open or publication-backed turn, or with a turn whose
+// terminal projection has not settled, is not deleted; a Session whose
+// turns are finalized and settled is deleted with them and their
+// projections.
 func TestDeleteSessionGatesOnTurns(t *testing.T) {
 	store := newDataset(t)
 	epoch := advance(t, store)
@@ -198,21 +200,30 @@ func TestDeleteSessionGatesOnTurns(t *testing.T) {
 	err := store.DeleteSession(writeContext(t, store, epoch, "DeleteSession"), namespace, "turned", requestTime)
 	require.ErrorIs(t, err, storagev1.ErrConflict, "an open turn keeps the Session")
 
-	_, err = finalize(t, store, epoch, finalization(epoch, "turned", "done"))
+	request := finalization(epoch, "turned", "done")
+	_, err = finalize(t, store, epoch, request)
 	require.NoError(t, err)
+	err = store.DeleteSession(writeContext(t, store, epoch, "DeleteSession"), namespace, "turned", requestTime)
+	require.ErrorIs(t, err, storagev1.ErrConflict, "an unsettled terminal projection keeps the Session")
+	require.ErrorContains(t, err, "terminal projections have not settled")
+	settleTurnProjection(t, store, epoch, request, storagev1.OutboxProjectionDelivered)
 	require.NoError(t, store.DeleteSession(writeContext(t, store, epoch, "DeleteSession"), namespace, "turned", requestTime))
 	_, err = store.GetSessionTurn(t.Context(), turn.ID)
 	require.ErrorIs(t, err, storagev1.ErrNotFound, "the finalized turn went with the Session")
+	_, err = store.GetOutboxProjection(t.Context(), request.Projection.ID)
+	require.ErrorIs(t, err, storagev1.ErrNotFound, "the settled projection went with its turn")
 
 	createSession(t, store, epoch, "published")
 	createTurn(t, store, epoch, "published")
-	request := finalization(epoch, "published", "published")
-	request.PublicationID = "publication-1"
-	request.PublicationReceipt = &storagev1.PublicationReceipt{PublicationID: "publication-1", Generation: 1}
-	_, err = finalize(t, store, epoch, request)
+	published := finalization(epoch, "published", "published")
+	published.PublicationID = "publication-1"
+	published.PublicationReceipt = &storagev1.PublicationReceipt{PublicationID: "publication-1", Generation: 1}
+	_, err = finalize(t, store, epoch, published)
 	require.NoError(t, err)
+	settleTurnProjection(t, store, epoch, published, storagev1.OutboxProjectionDelivered)
 	err = store.DeleteSession(writeContext(t, store, epoch, "DeleteSession"), namespace, "published", requestTime)
 	require.ErrorIs(t, err, storagev1.ErrConflict, "a publication-backed turn keeps the Session")
+	require.ErrorContains(t, err, "publication-backed")
 }
 
 // Releasing a chat turn keeps an empty chat Session that has a SessionTurn.

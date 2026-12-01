@@ -11,7 +11,6 @@ import (
 // unimplementedMethods lists, sorted, the contract methods the Store does
 // not implement yet.
 var unimplementedMethods = []string{
-	"ActivateSessionTurnProjection",
 	"AdmitGatewayEvent",
 	"AppendAHPJournal",
 	"ArchiveMemoryProposal",
@@ -19,17 +18,14 @@ var unimplementedMethods = []string{
 	"BindPatchProposalPublicationEvidence",
 	"ClaimNextGatewayDelivery",
 	"ClaimNextGatewayEvent",
-	"ClaimOutboxProjectionRecords",
 	"CommitMemoryProposalApplication",
 	"CommitScanTaskIngestion",
 	"CommitSealedConnectorCompletion",
 	"CompleteMemoryConsolidationRun",
-	"CompleteOutboxProjectionRecord",
 	"CompleteScanRunCancellation",
 	"CompleteScanTaskIngestion",
 	"ConsumeSealedConnectorCompletion",
 	"ConsumeSealedConnectorConsent",
-	"CountUnsettledOutboxProjections",
 	"CreateAHPToken",
 	"CreateAuthSession",
 	"CreateDroppedFinding",
@@ -51,7 +47,6 @@ var unimplementedMethods = []string{
 	"DeleteGatewayTaskCleanupReceipt",
 	"DeleteMemory",
 	"EnqueueGatewayMessage",
-	"EnqueueOutboxProjectionRecord",
 	"ExpireGatewayEvent",
 	"ExpireGatewayEventWithDelivery",
 	"FreezeGatewayEventTaskRuntimeAllowedTools",
@@ -76,7 +71,6 @@ var unimplementedMethods = []string{
 	"GetMemoryConsolidationCursor",
 	"GetMemoryConsolidationRun",
 	"GetMemoryProposal",
-	"GetOutboxProjection",
 	"GetReviewSlice",
 	"GetScanRun",
 	"GetScanTaskIngestion",
@@ -149,12 +143,6 @@ var unimplementedMethods = []string{
 	"UpsertReviewSlice",
 }
 
-// ActivateSessionTurnProjection is not implemented yet.
-func (s *Store) ActivateSessionTurnProjection(context.Context, storagev1.ActivateSessionTurnProjectionRequest) (r0 *storagev1.OutboxProjection, err error) {
-	err = unimplemented("ActivateSessionTurnProjection")
-	return
-}
-
 // AdmitGatewayEvent is not implemented yet.
 func (s *Store) AdmitGatewayEvent(context.Context, storagev1.GatewayEventAdmission) (r0 *storagev1.GatewayEvent, r1 bool, err error) {
 	err = unimplemented("AdmitGatewayEvent")
@@ -197,12 +185,6 @@ func (s *Store) ClaimNextGatewayEvent(context.Context, string, string, time.Time
 	return
 }
 
-// ClaimOutboxProjectionRecords is not implemented yet.
-func (s *Store) ClaimOutboxProjectionRecords(context.Context, storagev1.ClaimOutboxProjectionsRequest) (r0 []storagev1.OutboxProjection, err error) {
-	err = unimplemented("ClaimOutboxProjectionRecords")
-	return
-}
-
 // CommitMemoryProposalApplication is not implemented yet.
 func (s *Store) CommitMemoryProposalApplication(context.Context, storagev1.MemoryProposalApplication) (r0 *storagev1.Memory, err error) {
 	err = unimplemented("CommitMemoryProposalApplication")
@@ -227,12 +209,6 @@ func (s *Store) CompleteMemoryConsolidationRun(context.Context, storagev1.Memory
 	return
 }
 
-// CompleteOutboxProjectionRecord is not implemented yet.
-func (s *Store) CompleteOutboxProjectionRecord(context.Context, storagev1.CompleteOutboxProjectionRequest) (r0 *storagev1.OutboxProjection, err error) {
-	err = unimplemented("CompleteOutboxProjectionRecord")
-	return
-}
-
 // CompleteScanRunCancellation is not implemented yet.
 func (s *Store) CompleteScanRunCancellation(context.Context, *storagev1.ScanRun) (err error) {
 	err = unimplemented("CompleteScanRunCancellation")
@@ -254,12 +230,6 @@ func (s *Store) ConsumeSealedConnectorCompletion(context.Context, string) (r0 *s
 // ConsumeSealedConnectorConsent is not implemented yet.
 func (s *Store) ConsumeSealedConnectorConsent(context.Context, string, time.Time) (r0 *storagev1.SealedConnectorConsent, err error) {
 	err = unimplemented("ConsumeSealedConnectorConsent")
-	return
-}
-
-// CountUnsettledOutboxProjections is not implemented yet.
-func (s *Store) CountUnsettledOutboxProjections(context.Context) (r0 int64, err error) {
-	err = unimplemented("CountUnsettledOutboxProjections")
 	return
 }
 
@@ -386,12 +356,6 @@ func (s *Store) DeleteMemory(context.Context, string, string) (err error) {
 // EnqueueGatewayMessage is not implemented yet.
 func (s *Store) EnqueueGatewayMessage(context.Context, storagev1.GatewayMessageEnqueue) (r0 *storagev1.GatewayDelivery, r1 bool, err error) {
 	err = unimplemented("EnqueueGatewayMessage")
-	return
-}
-
-// EnqueueOutboxProjectionRecord is not implemented yet.
-func (s *Store) EnqueueOutboxProjectionRecord(context.Context, *storagev1.OutboxProjection, storagev1.ControllerEpochFence) (r0 *storagev1.OutboxProjection, err error) {
-	err = unimplemented("EnqueueOutboxProjectionRecord")
 	return
 }
 
@@ -536,12 +500,6 @@ func (s *Store) GetMemoryConsolidationRun(context.Context, string, string) (r0 *
 // GetMemoryProposal is not implemented yet.
 func (s *Store) GetMemoryProposal(context.Context, string, string) (r0 *storagev1.MemoryProposal, err error) {
 	err = unimplemented("GetMemoryProposal")
-	return
-}
-
-// GetOutboxProjection is not implemented yet.
-func (s *Store) GetOutboxProjection(context.Context, string) (r0 *storagev1.OutboxProjection, err error) {
-	err = unimplemented("GetOutboxProjection")
 	return
 }
 

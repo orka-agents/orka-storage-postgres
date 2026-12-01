@@ -5471,10 +5471,14 @@ const file_orka_storage_v1_sessions_proto_rawDesc = "" +
 	" ReadSessionTurnFinalizationBasis\x128.orka.storage.v1.ReadSessionTurnFinalizationBasisRequest\x1a9.orka.storage.v1.ReadSessionTurnFinalizationBasisResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\b0\x01\x12\xac\x01\n" +
 	"#CommitSealedSessionTurnFinalization\x12;.orka.storage.v1.CommitSealedSessionTurnFinalizationRequest\x1a<.orka.storage.v1.CommitSealedSessionTurnFinalizationResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\b(\x01\x12\x98\x01\n" +
 	"\x1dActivateSessionTurnProjection\x125.orka.storage.v1.ActivateSessionTurnProjectionRequest\x1a6.orka.storage.v1.ActivateSessionTurnProjectionResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\b\x12\x85\x01\n" +
-	"\x16GetSealedNativeSession\x12..orka.storage.v1.GetSealedNativeSessionRequest\x1a/.orka.storage.v1.GetSealedNativeSessionResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\t0\x01\x12\x88\x01\n" +
-	"\x17SaveSealedNativeSession\x12/.orka.storage.v1.SaveSealedNativeSessionRequest\x1a0.orka.storage.v1.SaveSealedNativeSessionResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\t(\x01\x12\x9d\x01\n" +
-	"\x1eStageSealedNativeSessionImport\x126.orka.storage.v1.StageSealedNativeSessionImportRequest\x1a7.orka.storage.v1.StageSealedNativeSessionImportResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\t(\x01\x12\x8b\x01\n" +
-	"\x18ListSealedNativeSessions\x120.orka.storage.v1.ListSealedNativeSessionsRequest\x1a1.orka.storage.v1.ListSealedNativeSessionsResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\t0\x01\x1a\xe8\x01\xca\xf3\x18\fSessionStore\xca\xf3\x18\x11SessionTypeReader\xca\xf3\x18\x15SessionCreationReader\xca\xf3\x18\x14SessionTurnCommitter\xca\xf3\x18\x17FencedSessionWriteStore\xca\xf3\x18\x11SessionSoulReader\xca\xf3\x18\x11SessionSoulWriter\xca\xf3\x18\x13SessionLineageStore\xca\xf3\x18\x16SessionTurnRecordStore\xca\xf3\x18\x18SealedNativeSessionStoreBEZCgithub.com/orka-agents/orka/pkg/storage/v1/wire/storagepb;storagepbb\x06proto3"
+	"\x16GetSealedNativeSession\x12..orka.storage.v1.GetSealedNativeSessionRequest\x1a/.orka.storage.v1.GetSealedNativeSessionResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\n" +
+	"0\x01\x12\x88\x01\n" +
+	"\x17SaveSealedNativeSession\x12/.orka.storage.v1.SaveSealedNativeSessionRequest\x1a0.orka.storage.v1.SaveSealedNativeSessionResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\n" +
+	"(\x01\x12\x9d\x01\n" +
+	"\x1eStageSealedNativeSessionImport\x126.orka.storage.v1.StageSealedNativeSessionImportRequest\x1a7.orka.storage.v1.StageSealedNativeSessionImportResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\n" +
+	"(\x01\x12\x8b\x01\n" +
+	"\x18ListSealedNativeSessions\x120.orka.storage.v1.ListSealedNativeSessionsRequest\x1a1.orka.storage.v1.ListSealedNativeSessionsResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\n" +
+	"0\x01\x1a\xe8\x01\xca\xf3\x18\fSessionStore\xca\xf3\x18\x11SessionTypeReader\xca\xf3\x18\x15SessionCreationReader\xca\xf3\x18\x14SessionTurnCommitter\xca\xf3\x18\x17FencedSessionWriteStore\xca\xf3\x18\x11SessionSoulReader\xca\xf3\x18\x11SessionSoulWriter\xca\xf3\x18\x13SessionLineageStore\xca\xf3\x18\x16SessionTurnRecordStore\xca\xf3\x18\x18SealedNativeSessionStoreBEZCgithub.com/orka-agents/orka/pkg/storage/v1/wire/storagepb;storagepbb\x06proto3"
 
 var (
 	file_orka_storage_v1_sessions_proto_rawDescOnce sync.Once

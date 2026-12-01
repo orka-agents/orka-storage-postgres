@@ -25,26 +25,36 @@ func prepareError(t *testing.T, store *pgstore.Store, epoch storagev1.Controller
 }
 
 // A cleanup refuses a Session whose turn is open, and a Session with turns
-// whose terminal projections have not settled; this adapter settles none
-// yet.
+// whose terminal projections have not settled. A dead-lettered projection
+// has settled: the cleanup completes and archives the turn with it.
 func TestCleanupJudgesTheSessionsTurns(t *testing.T) {
 	store := newDataset(t)
 	epoch := advance(t, store)
 	createSession(t, store, epoch, "turned")
 	bindSession(t, store, epoch, "turned")
-	createTurn(t, store, epoch, "turned")
+	turn := createTurn(t, store, epoch, "turned")
 	intent := cleanupIntent("turned", turnKey("turned").SessionUID)
 	err := prepareError(t, store, epoch, intent)
 	require.ErrorIs(t, err, storagev1.ErrConflict)
 	require.ErrorContains(t, err, "open or not under")
 
-	_, err = finalize(t, store, epoch, finalization(epoch, "turned", "done"))
+	request := finalization(epoch, "turned", "done")
+	_, err = finalize(t, store, epoch, request)
 	require.NoError(t, err)
 	err = prepareError(t, store, epoch, intent)
 	require.ErrorIs(t, err, storagev1.ErrConflict)
 	require.ErrorContains(t, err, "terminal projections have not settled")
 	_, err = store.GetSessionCleanupIntent(t.Context(), namespace, "turned")
 	require.ErrorIs(t, err, storagev1.ErrNotFound)
+
+	settleTurnProjection(t, store, epoch, request, storagev1.OutboxProjectionDeadLetter)
+	prepareCleanup(t, store, epoch, intent)
+	require.NoError(t, completeCleanup(t, store, epoch, intent))
+	receipt, err := store.GetSessionTurnCleanupReceipt(t.Context(), namespace, "turned", turn.PromptAttemptID)
+	require.NoError(t, err)
+	require.Equal(t, storagev1.OutboxProjectionDeadLetter, receipt.ProjectionState)
+	require.Empty(t, receipt.DeliveryDigest)
+	require.Nil(t, receipt.DeliveredAt)
 }
 
 // A transcript-only cleanup refuses a Session with turns, and a turn with a
@@ -90,8 +100,9 @@ func TestATurnProvesAnUnboundSessionIdentity(t *testing.T) {
 }
 
 // The cleanup turn listing returns the finalized turns under the plan
-// without their prompts or terminal content, and completion refuses while
-// the turns' projections have not settled.
+// without their prompts or terminal content. Completion refuses while the
+// turns' projections have not settled; once they have, it archives each
+// turn with its delivered projection and deletes both.
 func TestCleanupListsTheSessionsTurns(t *testing.T) {
 	store := newDataset(t)
 	epoch := advance(t, store)
@@ -105,7 +116,8 @@ func TestCleanupListsTheSessionsTurns(t *testing.T) {
 	execSQL(t, store, `CREATE TABLE parked_intents AS SELECT * FROM session_cleanup_intents`)
 	execSQL(t, store, `DELETE FROM session_cleanup_intents`)
 	turn := createTurn(t, store, epoch, "turned")
-	_, err := finalize(t, store, epoch, finalization(epoch, "turned", "done"))
+	request := finalization(epoch, "turned", "done")
+	_, err := finalize(t, store, epoch, request)
 	require.NoError(t, err)
 	execSQL(t, store, `INSERT INTO session_cleanup_intents SELECT * FROM parked_intents`)
 
@@ -120,9 +132,32 @@ func TestCleanupListsTheSessionsTurns(t *testing.T) {
 	require.ErrorIs(t, completeCleanup(t, store, epoch, intent), storagev1.ErrConflict)
 	_, err = store.GetSessionTurn(t.Context(), turn.ID)
 	require.NoError(t, err, "a refused completion keeps the turn")
+	_, err = store.GetSessionTurnCleanupReceipt(t.Context(), namespace, "turned", turn.PromptAttemptID)
+	require.ErrorIs(t, err, storagev1.ErrNotFound, "a refused completion archives nothing")
+
+	delivered := settleTurnProjection(t, store, epoch, request, storagev1.OutboxProjectionDelivered)
+	require.NoError(t, completeCleanup(t, store, epoch, intent))
+	_, err = store.GetSessionTurn(t.Context(), turn.ID)
+	require.ErrorIs(t, err, storagev1.ErrNotFound)
+	_, err = store.GetOutboxProjection(t.Context(), request.Projection.ID)
+	require.ErrorIs(t, err, storagev1.ErrNotFound, "the projection went with its turn")
+	receipt, err := store.GetSessionTurnCleanupReceipt(t.Context(), namespace, "turned", turn.PromptAttemptID)
+	require.NoError(t, err)
+	require.Equal(t, turn.ID, receipt.TurnID)
+	require.Equal(t, intent.OperationID, receipt.OperationID)
+	require.Equal(t, request.Projection.ID, receipt.ProjectionID)
+	require.Equal(t, request.Projection.ProjectionKind, receipt.ProjectionKind)
+	require.Equal(t, turn.ID, receipt.AggregateID)
+	require.Equal(t, []byte(request.Projection.Payload), receipt.Payload)
+	require.Equal(t, storagev1.OutboxProjectionDelivered, receipt.ProjectionState)
+	require.Equal(t, delivered.DeliveryDigest, receipt.DeliveryDigest)
+	require.NotNil(t, receipt.DeliveredAt)
+	require.True(t, delivered.DeliveredAt.Equal(*receipt.DeliveredAt))
+	require.True(t, request.FinalizedAt.Equal(receipt.FinalizedAt))
 }
 
-// A turn cleanup receipt is served only once no turn of its ID remains.
+// A turn cleanup receipt is served only once no turn of its ID, and no
+// projection of that turn, remains.
 func TestATurnCleanupReceiptWaitsForTheTurn(t *testing.T) {
 	store := newDataset(t)
 	epoch := advance(t, store)
@@ -157,7 +192,107 @@ func TestATurnCleanupReceiptWaitsForTheTurn(t *testing.T) {
 	_, err = store.GetSessionTurnCleanupReceipt(t.Context(), namespace, "gone", turn.PromptAttemptID)
 	require.ErrorIs(t, err, storagev1.ErrNotFound, "the turn still exists")
 	execSQL(t, store, `DELETE FROM session_turns WHERE id = $1`, turn.ID)
+	_, err = enqueue(t, store, epoch, &storagev1.OutboxProjection{
+		ID: receipt.ProjectionID, AggregateKind: "SessionTurn", AggregateID: turn.ID, ProjectionKind: receipt.ProjectionKind,
+		Payload: payload, PayloadDigest: receipt.PayloadDigest,
+	})
+	require.NoError(t, err)
+	_, err = store.GetSessionTurnCleanupReceipt(t.Context(), namespace, "gone", turn.PromptAttemptID)
+	require.ErrorIs(t, err, storagev1.ErrNotFound, "a projection of the turn still exists")
+	execSQL(t, store, `DELETE FROM outbox_projections WHERE id = $1`, receipt.ProjectionID)
 	got, err := store.GetSessionTurnCleanupReceipt(t.Context(), namespace, "gone", turn.PromptAttemptID)
 	require.NoError(t, err)
 	require.Equal(t, turn.ID, got.TurnID)
+}
+
+// A finalized turn without its terminal projection, as a turn finalized
+// before this adapter stored outbox projections is left, keeps its Session
+// from deletion and cleanup. Repeating its finalization restores the
+// projection, deferred, without moving a projection that exists.
+func TestATurnWithoutItsProjectionIsRestoredByItsFinalization(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "turned")
+	bindSession(t, store, epoch, "turned")
+	createTurn(t, store, epoch, "turned")
+	request := finalization(epoch, "turned", "done")
+	turn, err := finalize(t, store, epoch, request)
+	require.NoError(t, err)
+	execSQL(t, store, `DELETE FROM outbox_projections`)
+
+	// Another projection under the turn's recorded ID is not the turn's.
+	_, err = enqueue(t, store, epoch, testProjection(request.Projection.ID, `{"other":true}`, time.Time{}))
+	require.NoError(t, err)
+	err = store.DeleteSession(writeContext(t, store, epoch, "DeleteSession"), namespace, "turned", requestTime)
+	require.ErrorIs(t, err, storagev1.ErrConflict)
+	require.ErrorContains(t, err, "without its terminal projection")
+	_, err = finalize(t, store, epoch, request)
+	require.ErrorIs(t, err, storagev1.ErrConflict, "a repeat does not take another projection for the turn's")
+	execSQL(t, store, `DELETE FROM outbox_projections`)
+
+	intent := cleanupIntent("turned", turnKey("turned").SessionUID)
+	err = prepareError(t, store, epoch, intent)
+	require.ErrorIs(t, err, storagev1.ErrConflict)
+	require.ErrorContains(t, err, "without its terminal projection")
+	err = store.DeleteSession(writeContext(t, store, epoch, "DeleteSession"), namespace, "turned", requestTime)
+	require.ErrorIs(t, err, storagev1.ErrConflict)
+	require.ErrorContains(t, err, "without its terminal projection")
+
+	_, err = finalize(t, store, epoch, request)
+	require.NoError(t, err)
+	restored, err := store.GetOutboxProjection(t.Context(), request.Projection.ID)
+	require.NoError(t, err)
+	require.Equal(t, storagev1.OutboxProjectionPending, restored.State)
+	require.True(t, restored.CreatedAt.Equal(*turn.FinalizedAt))
+	require.True(t, restored.InitialAvailableAt.Equal(turn.ProjectionAvailableAt))
+	require.Equal(t, 9999, restored.AvailableAt.Year(), "the restored projection waits for its activation")
+
+	activated := settleTurnProjection(t, store, epoch, request, storagev1.OutboxProjectionDelivered)
+	_, err = finalize(t, store, epoch, request)
+	require.NoError(t, err)
+	unchanged, err := store.GetOutboxProjection(t.Context(), request.Projection.ID)
+	require.NoError(t, err)
+	require.Equal(t, activated.Version, unchanged.Version, "a repeat leaves an existing projection as it is")
+	prepareCleanup(t, store, epoch, intent)
+	require.NoError(t, completeCleanup(t, store, epoch, intent))
+}
+
+// A cleanup is refused, before its plan is recorded, when its completion
+// could not archive one of the Session's turns: a turn finalized with a
+// terminal projection other than the canonical TaskTerminalStatus one, or
+// one whose prompt attempt already has a receipt. The Session can still be
+// deleted.
+func TestCleanupRefusesATurnItCouldNotArchive(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+	createSession(t, store, epoch, "named")
+	bindSession(t, store, epoch, "named")
+	createTurn(t, store, epoch, "named")
+	request := finalization(epoch, "named", "done")
+	request.Projection.ID = "projection-of-named"
+	_, err := finalize(t, store, epoch, request)
+	require.NoError(t, err)
+	settleTurnProjection(t, store, epoch, request, storagev1.OutboxProjectionDelivered)
+
+	intent := cleanupIntent("named", turnKey("named").SessionUID)
+	err = prepareError(t, store, epoch, intent)
+	require.ErrorIs(t, err, storagev1.ErrConflict)
+	require.ErrorContains(t, err, "cannot be archived")
+	_, err = store.GetSessionCleanupIntent(t.Context(), namespace, "named")
+	require.ErrorIs(t, err, storagev1.ErrNotFound, "no plan is recorded")
+	require.NoError(t, store.DeleteSession(writeContext(t, store, epoch, "DeleteSession"), namespace, "named", requestTime))
+
+	createSession(t, store, epoch, "archived")
+	bindSession(t, store, epoch, "archived")
+	turn := createTurn(t, store, epoch, "archived")
+	archived := finalization(epoch, "archived", "done")
+	_, err = finalize(t, store, epoch, archived)
+	require.NoError(t, err)
+	settleTurnProjection(t, store, epoch, archived, storagev1.OutboxProjectionDelivered)
+	execSQL(t, store, `INSERT INTO session_turn_cleanup_receipts
+		(turn_id, prompt_attempt_id, namespace, session_name, session_uid, receipt_digest, receipt)
+		VALUES ('another-turn', $1, 'elsewhere', 'other', 'other-uid', 'sha256:0', '{}')`, turn.PromptAttemptID)
+	err = prepareError(t, store, epoch, cleanupIntent("archived", turnKey("archived").SessionUID))
+	require.ErrorIs(t, err, storagev1.ErrConflict)
+	require.ErrorContains(t, err, "already has a cleanup receipt")
 }

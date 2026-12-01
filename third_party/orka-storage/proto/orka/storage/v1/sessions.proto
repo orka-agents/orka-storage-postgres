@@ -152,19 +152,19 @@ service Sessions {
   }
   rpc GetSealedNativeSession(GetSealedNativeSessionRequest) returns (stream GetSealedNativeSessionResponse) {
     option (kind) = METHOD_KIND_READ;
-    option (rpc_since) = 9;
+    option (rpc_since) = 10;
   }
   rpc SaveSealedNativeSession(stream SaveSealedNativeSessionRequest) returns (SaveSealedNativeSessionResponse) {
     option (kind) = METHOD_KIND_WRITE;
-    option (rpc_since) = 9;
+    option (rpc_since) = 10;
   }
   rpc StageSealedNativeSessionImport(stream StageSealedNativeSessionImportRequest) returns (StageSealedNativeSessionImportResponse) {
     option (kind) = METHOD_KIND_WRITE;
-    option (rpc_since) = 9;
+    option (rpc_since) = 10;
   }
   rpc ListSealedNativeSessions(ListSealedNativeSessionsRequest) returns (stream ListSealedNativeSessionsResponse) {
     option (kind) = METHOD_KIND_READ;
-    option (rpc_since) = 9;
+    option (rpc_since) = 10;
   }
 }
 

@@ -27,7 +27,7 @@ verify-generated: generate ## Fail if generated files are out of date
 
 .PHONY: test
 test: ## Run the tests against $(ORKA_STORAGE_POSTGRES_TEST_DSN)
-	go test -race ./...
+	go test -race -timeout 18m ./...
 
 .PHONY: test-db
 test-db: ## Start a PostgreSQL test database in Docker

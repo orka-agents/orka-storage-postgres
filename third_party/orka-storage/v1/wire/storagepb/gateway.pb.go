@@ -5841,38 +5841,38 @@ const file_orka_storage_v1_gateway_proto_rawDesc = "" +
 	"+ListGatewaySessionCleanupCandidatesResponse\x12>\n" +
 	"\x04page\x18\x01 \x01(\v2*.orka.storage.v1.GatewaySessionCleanupPageR\x04page2\xc4$\n" +
 	"\aGateway\x12t\n" +
-	"\x11AdmitGatewayEvent\x12).orka.storage.v1.AdmitGatewayEventRequest\x1a*.orka.storage.v1.AdmitGatewayEventResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\t\x12n\n" +
-	"\x0fGetGatewayEvent\x12'.orka.storage.v1.GetGatewayEventRequest\x1a(.orka.storage.v1.GetGatewayEventResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\t\x12\x89\x01\n" +
-	"\x18GetGatewayEventDuplicate\x120.orka.storage.v1.GetGatewayEventDuplicateRequest\x1a1.orka.storage.v1.GetGatewayEventDuplicateResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\t\x12\x83\x01\n" +
-	"\x16GetGatewayEventForTask\x12..orka.storage.v1.GetGatewayEventForTaskRequest\x1a/.orka.storage.v1.GetGatewayEventForTaskResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\t\x12\x86\x01\n" +
-	"\x17HasGatewayTaskTombstone\x12/.orka.storage.v1.HasGatewayTaskTombstoneRequest\x1a0.orka.storage.v1.HasGatewayTaskTombstoneResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\t\x12v\n" +
-	"\x11ListGatewayEvents\x12).orka.storage.v1.ListGatewayEventsRequest\x1a*.orka.storage.v1.ListGatewayEventsResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\t0\x01\x12\x80\x01\n" +
-	"\x15ClaimNextGatewayEvent\x12-.orka.storage.v1.ClaimNextGatewayEventRequest\x1a..orka.storage.v1.ClaimNextGatewayEventResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\t\x12\x83\x01\n" +
-	"\x16RenewGatewayEventClaim\x12..orka.storage.v1.RenewGatewayEventClaimRequest\x1a/.orka.storage.v1.RenewGatewayEventClaimResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\t\x12\xbc\x01\n" +
-	")FreezeGatewayEventTaskRuntimeAllowedTools\x12A.orka.storage.v1.FreezeGatewayEventTaskRuntimeAllowedToolsRequest\x1aB.orka.storage.v1.FreezeGatewayEventTaskRuntimeAllowedToolsResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\t\x12\x92\x01\n" +
-	"\x1bMarkGatewayEventTaskCreated\x123.orka.storage.v1.MarkGatewayEventTaskCreatedRequest\x1a4.orka.storage.v1.MarkGatewayEventTaskCreatedResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\t\x12t\n" +
-	"\x11RetryGatewayEvent\x12).orka.storage.v1.RetryGatewayEventRequest\x1a*.orka.storage.v1.RetryGatewayEventResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\t\x12\x92\x01\n" +
-	"\x1bDeferGatewayEventProjection\x123.orka.storage.v1.DeferGatewayEventProjectionRequest\x1a4.orka.storage.v1.DeferGatewayEventProjectionResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\t\x12w\n" +
-	"\x12ExpireGatewayEvent\x12*.orka.storage.v1.ExpireGatewayEventRequest\x1a+.orka.storage.v1.ExpireGatewayEventResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\t\x12\x9b\x01\n" +
-	"\x1eExpireGatewayEventWithDelivery\x126.orka.storage.v1.ExpireGatewayEventWithDeliveryRequest\x1a7.orka.storage.v1.ExpireGatewayEventWithDeliveryResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\t\x12\xaa\x01\n" +
-	"#MarkExpiredGatewayEventDeadLettered\x12;.orka.storage.v1.MarkExpiredGatewayEventDeadLetteredRequest\x1a<.orka.storage.v1.MarkExpiredGatewayEventDeadLetteredResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\t\x12\x83\x01\n" +
-	"\x16ProjectGatewayTerminal\x12..orka.storage.v1.ProjectGatewayTerminalRequest\x1a/.orka.storage.v1.ProjectGatewayTerminalResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\t\x12}\n" +
-	"\x14GetGatewayQueueStats\x12,.orka.storage.v1.GetGatewayQueueStatsRequest\x1a-.orka.storage.v1.GetGatewayQueueStatsResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\t\x12\x86\x01\n" +
-	"\x17GetGatewayMessageBudget\x12/.orka.storage.v1.GetGatewayMessageBudgetRequest\x1a0.orka.storage.v1.GetGatewayMessageBudgetResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\t\x12\x80\x01\n" +
-	"\x15EnqueueGatewayMessage\x12-.orka.storage.v1.EnqueueGatewayMessageRequest\x1a..orka.storage.v1.EnqueueGatewayMessageResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\t\x12\x80\x01\n" +
-	"\x15CreateGatewayDelivery\x12-.orka.storage.v1.CreateGatewayDeliveryRequest\x1a..orka.storage.v1.CreateGatewayDeliveryResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\t\x12w\n" +
-	"\x12GetGatewayDelivery\x12*.orka.storage.v1.GetGatewayDeliveryRequest\x1a+.orka.storage.v1.GetGatewayDeliveryResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\t\x12\x82\x01\n" +
-	"\x15ListGatewayDeliveries\x12-.orka.storage.v1.ListGatewayDeliveriesRequest\x1a..orka.storage.v1.ListGatewayDeliveriesResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\t0\x01\x12\x89\x01\n" +
-	"\x18ClaimNextGatewayDelivery\x120.orka.storage.v1.ClaimNextGatewayDeliveryRequest\x1a1.orka.storage.v1.ClaimNextGatewayDeliveryResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\t\x12\x95\x01\n" +
-	"\x1cMarkGatewayDeliveryDelivered\x124.orka.storage.v1.MarkGatewayDeliveryDeliveredRequest\x1a5.orka.storage.v1.MarkGatewayDeliveryDeliveredResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\t\x12\x95\x01\n" +
-	"\x1cScheduleGatewayDeliveryRetry\x124.orka.storage.v1.ScheduleGatewayDeliveryRetryRequest\x1a5.orka.storage.v1.ScheduleGatewayDeliveryRetryResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\t\x12\x92\x01\n" +
-	"\x1bMarkGatewayDeliveryTerminal\x123.orka.storage.v1.MarkGatewayDeliveryTerminalRequest\x1a4.orka.storage.v1.MarkGatewayDeliveryTerminalResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\t\x12}\n" +
-	"\x14RetryGatewayDelivery\x12,.orka.storage.v1.RetryGatewayDeliveryRequest\x1a-.orka.storage.v1.RetryGatewayDeliveryResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\t\x12\x83\x01\n" +
-	"\x16MaintainGatewayRecords\x12..orka.storage.v1.MaintainGatewayRecordsRequest\x1a/.orka.storage.v1.MaintainGatewayRecordsResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\t\x12\x95\x01\n" +
-	"\x1cGetGatewayTaskCleanupReceipt\x124.orka.storage.v1.GetGatewayTaskCleanupReceiptRequest\x1a5.orka.storage.v1.GetGatewayTaskCleanupReceiptResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\t\x12\x9d\x01\n" +
-	"\x1eListGatewayTaskCleanupReceipts\x126.orka.storage.v1.ListGatewayTaskCleanupReceiptsRequest\x1a7.orka.storage.v1.ListGatewayTaskCleanupReceiptsResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\t0\x01\x12\x9e\x01\n" +
-	"\x1fDeleteGatewayTaskCleanupReceipt\x127.orka.storage.v1.DeleteGatewayTaskCleanupReceiptRequest\x1a8.orka.storage.v1.DeleteGatewayTaskCleanupReceiptResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\t\x12\xac\x01\n" +
-	"#ListGatewaySessionCleanupCandidates\x12;.orka.storage.v1.ListGatewaySessionCleanupCandidatesRequest\x1a<.orka.storage.v1.ListGatewaySessionCleanupCandidatesResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\t0\x01\x1a\xa3\x01\xca\xf3\x18\x11GatewayEventStore\xca\xf3\x18\x14GatewayDeliveryStore\xca\xf3\x18\x1eGatewayTaskCleanupReceiptStore\xca\xf3\x18)GatewayTaskCleanupReceiptMaintenanceStore\xca\xf3\x18#GatewaySessionCleanupCandidateStoreBEZCgithub.com/orka-agents/orka/pkg/storage/v1/wire/storagepb;storagepbb\x06proto3"
+	"\x11AdmitGatewayEvent\x12).orka.storage.v1.AdmitGatewayEventRequest\x1a*.orka.storage.v1.AdmitGatewayEventResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\f\x12n\n" +
+	"\x0fGetGatewayEvent\x12'.orka.storage.v1.GetGatewayEventRequest\x1a(.orka.storage.v1.GetGatewayEventResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\f\x12\x89\x01\n" +
+	"\x18GetGatewayEventDuplicate\x120.orka.storage.v1.GetGatewayEventDuplicateRequest\x1a1.orka.storage.v1.GetGatewayEventDuplicateResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\f\x12\x83\x01\n" +
+	"\x16GetGatewayEventForTask\x12..orka.storage.v1.GetGatewayEventForTaskRequest\x1a/.orka.storage.v1.GetGatewayEventForTaskResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\f\x12\x86\x01\n" +
+	"\x17HasGatewayTaskTombstone\x12/.orka.storage.v1.HasGatewayTaskTombstoneRequest\x1a0.orka.storage.v1.HasGatewayTaskTombstoneResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\f\x12v\n" +
+	"\x11ListGatewayEvents\x12).orka.storage.v1.ListGatewayEventsRequest\x1a*.orka.storage.v1.ListGatewayEventsResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\f0\x01\x12\x80\x01\n" +
+	"\x15ClaimNextGatewayEvent\x12-.orka.storage.v1.ClaimNextGatewayEventRequest\x1a..orka.storage.v1.ClaimNextGatewayEventResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\f\x12\x83\x01\n" +
+	"\x16RenewGatewayEventClaim\x12..orka.storage.v1.RenewGatewayEventClaimRequest\x1a/.orka.storage.v1.RenewGatewayEventClaimResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\f\x12\xbc\x01\n" +
+	")FreezeGatewayEventTaskRuntimeAllowedTools\x12A.orka.storage.v1.FreezeGatewayEventTaskRuntimeAllowedToolsRequest\x1aB.orka.storage.v1.FreezeGatewayEventTaskRuntimeAllowedToolsResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\f\x12\x92\x01\n" +
+	"\x1bMarkGatewayEventTaskCreated\x123.orka.storage.v1.MarkGatewayEventTaskCreatedRequest\x1a4.orka.storage.v1.MarkGatewayEventTaskCreatedResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\f\x12t\n" +
+	"\x11RetryGatewayEvent\x12).orka.storage.v1.RetryGatewayEventRequest\x1a*.orka.storage.v1.RetryGatewayEventResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\f\x12\x92\x01\n" +
+	"\x1bDeferGatewayEventProjection\x123.orka.storage.v1.DeferGatewayEventProjectionRequest\x1a4.orka.storage.v1.DeferGatewayEventProjectionResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\f\x12w\n" +
+	"\x12ExpireGatewayEvent\x12*.orka.storage.v1.ExpireGatewayEventRequest\x1a+.orka.storage.v1.ExpireGatewayEventResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\f\x12\x9b\x01\n" +
+	"\x1eExpireGatewayEventWithDelivery\x126.orka.storage.v1.ExpireGatewayEventWithDeliveryRequest\x1a7.orka.storage.v1.ExpireGatewayEventWithDeliveryResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\f\x12\xaa\x01\n" +
+	"#MarkExpiredGatewayEventDeadLettered\x12;.orka.storage.v1.MarkExpiredGatewayEventDeadLetteredRequest\x1a<.orka.storage.v1.MarkExpiredGatewayEventDeadLetteredResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\f\x12\x83\x01\n" +
+	"\x16ProjectGatewayTerminal\x12..orka.storage.v1.ProjectGatewayTerminalRequest\x1a/.orka.storage.v1.ProjectGatewayTerminalResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\f\x12}\n" +
+	"\x14GetGatewayQueueStats\x12,.orka.storage.v1.GetGatewayQueueStatsRequest\x1a-.orka.storage.v1.GetGatewayQueueStatsResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\f\x12\x86\x01\n" +
+	"\x17GetGatewayMessageBudget\x12/.orka.storage.v1.GetGatewayMessageBudgetRequest\x1a0.orka.storage.v1.GetGatewayMessageBudgetResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\f\x12\x80\x01\n" +
+	"\x15EnqueueGatewayMessage\x12-.orka.storage.v1.EnqueueGatewayMessageRequest\x1a..orka.storage.v1.EnqueueGatewayMessageResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\f\x12\x80\x01\n" +
+	"\x15CreateGatewayDelivery\x12-.orka.storage.v1.CreateGatewayDeliveryRequest\x1a..orka.storage.v1.CreateGatewayDeliveryResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\f\x12w\n" +
+	"\x12GetGatewayDelivery\x12*.orka.storage.v1.GetGatewayDeliveryRequest\x1a+.orka.storage.v1.GetGatewayDeliveryResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\f\x12\x82\x01\n" +
+	"\x15ListGatewayDeliveries\x12-.orka.storage.v1.ListGatewayDeliveriesRequest\x1a..orka.storage.v1.ListGatewayDeliveriesResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\f0\x01\x12\x89\x01\n" +
+	"\x18ClaimNextGatewayDelivery\x120.orka.storage.v1.ClaimNextGatewayDeliveryRequest\x1a1.orka.storage.v1.ClaimNextGatewayDeliveryResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\f\x12\x95\x01\n" +
+	"\x1cMarkGatewayDeliveryDelivered\x124.orka.storage.v1.MarkGatewayDeliveryDeliveredRequest\x1a5.orka.storage.v1.MarkGatewayDeliveryDeliveredResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\f\x12\x95\x01\n" +
+	"\x1cScheduleGatewayDeliveryRetry\x124.orka.storage.v1.ScheduleGatewayDeliveryRetryRequest\x1a5.orka.storage.v1.ScheduleGatewayDeliveryRetryResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\f\x12\x92\x01\n" +
+	"\x1bMarkGatewayDeliveryTerminal\x123.orka.storage.v1.MarkGatewayDeliveryTerminalRequest\x1a4.orka.storage.v1.MarkGatewayDeliveryTerminalResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\f\x12}\n" +
+	"\x14RetryGatewayDelivery\x12,.orka.storage.v1.RetryGatewayDeliveryRequest\x1a-.orka.storage.v1.RetryGatewayDeliveryResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\f\x12\x83\x01\n" +
+	"\x16MaintainGatewayRecords\x12..orka.storage.v1.MaintainGatewayRecordsRequest\x1a/.orka.storage.v1.MaintainGatewayRecordsResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\f\x12\x95\x01\n" +
+	"\x1cGetGatewayTaskCleanupReceipt\x124.orka.storage.v1.GetGatewayTaskCleanupReceiptRequest\x1a5.orka.storage.v1.GetGatewayTaskCleanupReceiptResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\f\x12\x9d\x01\n" +
+	"\x1eListGatewayTaskCleanupReceipts\x126.orka.storage.v1.ListGatewayTaskCleanupReceiptsRequest\x1a7.orka.storage.v1.ListGatewayTaskCleanupReceiptsResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\f0\x01\x12\x9e\x01\n" +
+	"\x1fDeleteGatewayTaskCleanupReceipt\x127.orka.storage.v1.DeleteGatewayTaskCleanupReceiptRequest\x1a8.orka.storage.v1.DeleteGatewayTaskCleanupReceiptResponse\"\b\x98\xf4\x18\x02\xa0\xf4\x18\f\x12\xac\x01\n" +
+	"#ListGatewaySessionCleanupCandidates\x12;.orka.storage.v1.ListGatewaySessionCleanupCandidatesRequest\x1a<.orka.storage.v1.ListGatewaySessionCleanupCandidatesResponse\"\b\x98\xf4\x18\x01\xa0\xf4\x18\f0\x01\x1a\xa3\x01\xca\xf3\x18\x11GatewayEventStore\xca\xf3\x18\x14GatewayDeliveryStore\xca\xf3\x18\x1eGatewayTaskCleanupReceiptStore\xca\xf3\x18)GatewayTaskCleanupReceiptMaintenanceStore\xca\xf3\x18#GatewaySessionCleanupCandidateStoreBEZCgithub.com/orka-agents/orka/pkg/storage/v1/wire/storagepb;storagepbb\x06proto3"
 
 var (
 	file_orka_storage_v1_gateway_proto_rawDescOnce sync.Once

@@ -28,131 +28,131 @@ service Gateway {
 
   rpc AdmitGatewayEvent(AdmitGatewayEventRequest) returns (AdmitGatewayEventResponse) {
     option (kind) = METHOD_KIND_WRITE;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc GetGatewayEvent(GetGatewayEventRequest) returns (GetGatewayEventResponse) {
     option (kind) = METHOD_KIND_READ;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc GetGatewayEventDuplicate(GetGatewayEventDuplicateRequest) returns (GetGatewayEventDuplicateResponse) {
     option (kind) = METHOD_KIND_READ;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc GetGatewayEventForTask(GetGatewayEventForTaskRequest) returns (GetGatewayEventForTaskResponse) {
     option (kind) = METHOD_KIND_READ;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc HasGatewayTaskTombstone(HasGatewayTaskTombstoneRequest) returns (HasGatewayTaskTombstoneResponse) {
     option (kind) = METHOD_KIND_READ;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc ListGatewayEvents(ListGatewayEventsRequest) returns (stream ListGatewayEventsResponse) {
     option (kind) = METHOD_KIND_READ;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc ClaimNextGatewayEvent(ClaimNextGatewayEventRequest) returns (ClaimNextGatewayEventResponse) {
     option (kind) = METHOD_KIND_WRITE;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc RenewGatewayEventClaim(RenewGatewayEventClaimRequest) returns (RenewGatewayEventClaimResponse) {
     option (kind) = METHOD_KIND_WRITE;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc FreezeGatewayEventTaskRuntimeAllowedTools(FreezeGatewayEventTaskRuntimeAllowedToolsRequest) returns (FreezeGatewayEventTaskRuntimeAllowedToolsResponse) {
     option (kind) = METHOD_KIND_WRITE;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc MarkGatewayEventTaskCreated(MarkGatewayEventTaskCreatedRequest) returns (MarkGatewayEventTaskCreatedResponse) {
     option (kind) = METHOD_KIND_WRITE;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc RetryGatewayEvent(RetryGatewayEventRequest) returns (RetryGatewayEventResponse) {
     option (kind) = METHOD_KIND_WRITE;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc DeferGatewayEventProjection(DeferGatewayEventProjectionRequest) returns (DeferGatewayEventProjectionResponse) {
     option (kind) = METHOD_KIND_WRITE;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc ExpireGatewayEvent(ExpireGatewayEventRequest) returns (ExpireGatewayEventResponse) {
     option (kind) = METHOD_KIND_WRITE;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc ExpireGatewayEventWithDelivery(ExpireGatewayEventWithDeliveryRequest) returns (ExpireGatewayEventWithDeliveryResponse) {
     option (kind) = METHOD_KIND_WRITE;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc MarkExpiredGatewayEventDeadLettered(MarkExpiredGatewayEventDeadLetteredRequest) returns (MarkExpiredGatewayEventDeadLetteredResponse) {
     option (kind) = METHOD_KIND_WRITE;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc ProjectGatewayTerminal(ProjectGatewayTerminalRequest) returns (ProjectGatewayTerminalResponse) {
     option (kind) = METHOD_KIND_WRITE;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc GetGatewayQueueStats(GetGatewayQueueStatsRequest) returns (GetGatewayQueueStatsResponse) {
     option (kind) = METHOD_KIND_READ;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc GetGatewayMessageBudget(GetGatewayMessageBudgetRequest) returns (GetGatewayMessageBudgetResponse) {
     option (kind) = METHOD_KIND_READ;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc EnqueueGatewayMessage(EnqueueGatewayMessageRequest) returns (EnqueueGatewayMessageResponse) {
     option (kind) = METHOD_KIND_WRITE;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc CreateGatewayDelivery(CreateGatewayDeliveryRequest) returns (CreateGatewayDeliveryResponse) {
     option (kind) = METHOD_KIND_WRITE;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc GetGatewayDelivery(GetGatewayDeliveryRequest) returns (GetGatewayDeliveryResponse) {
     option (kind) = METHOD_KIND_READ;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc ListGatewayDeliveries(ListGatewayDeliveriesRequest) returns (stream ListGatewayDeliveriesResponse) {
     option (kind) = METHOD_KIND_READ;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc ClaimNextGatewayDelivery(ClaimNextGatewayDeliveryRequest) returns (ClaimNextGatewayDeliveryResponse) {
     option (kind) = METHOD_KIND_WRITE;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc MarkGatewayDeliveryDelivered(MarkGatewayDeliveryDeliveredRequest) returns (MarkGatewayDeliveryDeliveredResponse) {
     option (kind) = METHOD_KIND_WRITE;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc ScheduleGatewayDeliveryRetry(ScheduleGatewayDeliveryRetryRequest) returns (ScheduleGatewayDeliveryRetryResponse) {
     option (kind) = METHOD_KIND_WRITE;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc MarkGatewayDeliveryTerminal(MarkGatewayDeliveryTerminalRequest) returns (MarkGatewayDeliveryTerminalResponse) {
     option (kind) = METHOD_KIND_WRITE;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc RetryGatewayDelivery(RetryGatewayDeliveryRequest) returns (RetryGatewayDeliveryResponse) {
     option (kind) = METHOD_KIND_WRITE;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc MaintainGatewayRecords(MaintainGatewayRecordsRequest) returns (MaintainGatewayRecordsResponse) {
     option (kind) = METHOD_KIND_WRITE;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc GetGatewayTaskCleanupReceipt(GetGatewayTaskCleanupReceiptRequest) returns (GetGatewayTaskCleanupReceiptResponse) {
     option (kind) = METHOD_KIND_READ;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc ListGatewayTaskCleanupReceipts(ListGatewayTaskCleanupReceiptsRequest) returns (stream ListGatewayTaskCleanupReceiptsResponse) {
     option (kind) = METHOD_KIND_READ;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc DeleteGatewayTaskCleanupReceipt(DeleteGatewayTaskCleanupReceiptRequest) returns (DeleteGatewayTaskCleanupReceiptResponse) {
     option (kind) = METHOD_KIND_WRITE;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
   rpc ListGatewaySessionCleanupCandidates(ListGatewaySessionCleanupCandidatesRequest) returns (stream ListGatewaySessionCleanupCandidatesResponse) {
     option (kind) = METHOD_KIND_READ;
-    option (rpc_since) = 9;
+    option (rpc_since) = 12;
   }
 }
 
