@@ -3,6 +3,7 @@ package wire
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/metadata"
@@ -30,8 +31,30 @@ func TestAdmittedCallsAnswerForTheDatasetTheyWereCheckedAgainst(t *testing.T) {
 	_, release, served, err := server.admit(ctx, &methodDeleteArtifacts)
 	require.NoError(t, err)
 	defer release()
-	server.publish(ctx, server.describeSeq.Add(1), "", 0, "the providers disagree")
+	server.publish(ctx, server.describeSeq.Add(1), "", 0, "the providers disagree", time.Now())
 	require.Empty(t, server.DatasetID())
 	require.Equal(t, []string{"dataset-a"}, server.responseHeader(served).Get(HeaderDataset))
 	require.Empty(t, server.responseHeader("").Get(HeaderDataset), "a refused call names the live dataset")
+}
+
+func TestAFreshDescriptionVouchesOnlyForItsOwnDataset(t *testing.T) {
+	server, err := NewServer(ServerConfig{Artifacts: describeOnly{dataset: "dataset-a"}})
+	require.NoError(t, err)
+	server.datasetID.Store(new("dataset-a"))
+	server.described.Store(&description{dataset: "dataset-b", at: time.Now()})
+	require.False(t, server.freshDescriptionOf("dataset-a"), "a read for the dataset loaded earlier describes again")
+	require.True(t, server.freshDescriptionOf("dataset-b"))
+}
+
+func TestAReadAdmittedOnAFreshDescriptionAnswersForThatDescriptionsDataset(t *testing.T) {
+	server, err := NewServer(ServerConfig{Artifacts: describeOnly{dataset: "dataset-c"}})
+	require.NoError(t, err)
+	server.datasetID.Store(new("dataset-a"))
+	server.described.Store(&description{dataset: "dataset-b", at: time.Now()})
+	header := metadata.Pairs(HeaderContract, storagev1.ContractVersion, HeaderRevision, "2", HeaderDataset, "dataset-b")
+
+	served, err := server.servingDataset(t.Context(), &methodListArtifacts, header)
+	require.NoError(t, err)
+	require.Equal(t, "dataset-b", served)
+	require.NoError(t, server.checkDataset(t.Context(), &methodListArtifacts, header, served, nil))
 }
