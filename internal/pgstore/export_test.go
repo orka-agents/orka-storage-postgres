@@ -14,6 +14,12 @@ func SetDatasetStateForTest(ctx context.Context, s *Store, state storagev1.Datas
 	})
 }
 
+// InTxForTest runs fn in a read-write transaction on the Store's main pool,
+// as the Store runs its own.
+func InTxForTest(ctx context.Context, s *Store, fn func(context.Context, pgx.Tx) error) error {
+	return s.inTx(ctx, s.main, readWrite, fn)
+}
+
 // MigrateToVersionForTest creates or upgrades the dataset in schema to
 // version, an earlier version than this adapter serves.
 func MigrateToVersionForTest(ctx context.Context, conn *pgx.Conn, schema string, version int) error {
