@@ -164,6 +164,8 @@ func TestActivationRefusesAClaimedProjection(t *testing.T) {
 	_, err = activate(t, store, epoch, activation(epoch, request, request.FinalizedAt.Add(time.Hour)))
 	require.ErrorIs(t, err, storagev1.ErrConflict)
 	require.ErrorContains(t, err, "claimed before SessionTurn activation")
+	_, err = activate(t, store, epoch, activation(epoch, request, request.FinalizedAt))
+	require.ErrorIs(t, err, storagev1.ErrConflict, "nor at the availability it was finalized with")
 }
 
 // A finalization whose projection ID holds another projection is refused

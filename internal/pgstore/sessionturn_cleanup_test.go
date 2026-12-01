@@ -220,6 +220,16 @@ func TestATurnWithoutItsProjectionIsRestoredByItsFinalization(t *testing.T) {
 	require.NoError(t, err)
 	execSQL(t, store, `DELETE FROM outbox_projections`)
 
+	// Another projection under the turn's recorded ID is not the turn's.
+	_, err = enqueue(t, store, epoch, testProjection(request.Projection.ID, `{"other":true}`, time.Time{}))
+	require.NoError(t, err)
+	err = store.DeleteSession(writeContext(t, store, epoch, "DeleteSession"), namespace, "turned", requestTime)
+	require.ErrorIs(t, err, storagev1.ErrConflict)
+	require.ErrorContains(t, err, "without its terminal projection")
+	_, err = finalize(t, store, epoch, request)
+	require.ErrorIs(t, err, storagev1.ErrConflict, "a repeat does not take another projection for the turn's")
+	execSQL(t, store, `DELETE FROM outbox_projections`)
+
 	intent := cleanupIntent("turned", turnKey("turned").SessionUID)
 	err = prepareError(t, store, epoch, intent)
 	require.ErrorIs(t, err, storagev1.ErrConflict)

@@ -705,17 +705,13 @@ func finalizeSessionTranscript(ctx context.Context, tx pgx.Tx, request storagev1
 // restoreTurnProjection enqueues again, deferred, the terminal projection of
 // a finalized turn that has none: a turn finalized before this adapter
 // stored outbox projections. The projection is created at the turn's
-// finalization, with the availability the turn recorded. A turn whose
-// projection exists is left as it is.
+// finalization, with the availability the turn recorded. A projection
+// already stored under its ID is left as it is if it is the turn's, and is
+// ErrConflict otherwise.
 func restoreTurnProjection(
 	ctx context.Context, tx pgx.Tx, turn storagev1.SessionTurn, projection storagev1.OutboxProjection,
 ) error {
-	var exists bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM outbox_projections WHERE id = $1)`, turn.ProjectionID).
-		Scan(&exists); err != nil {
-		return fmt.Errorf("read the terminal projection of session turn %q: %w", turn.ID, err)
-	}
-	if exists || turn.FinalizedAt == nil {
+	if turn.FinalizedAt == nil {
 		return nil
 	}
 	projection.CreatedAt = *turn.FinalizedAt

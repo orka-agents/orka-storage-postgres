@@ -550,9 +550,9 @@ func (s *Store) CountUnsettledOutboxProjections(ctx context.Context) (int64, err
 // ActivateSessionTurnProjection implements storagev1.SessionTurnRecordStore:
 // it makes a finalized SessionTurn's terminal projection, enqueued at a
 // deferred availability, available for delivery. The request must name the
-// projection the turn recorded. A repeat, even after the projection's
-// delivery, or an activation already applied at the same availability,
-// returns the projection; one claimed before its activation is a conflict.
+// projection the turn recorded. A repeat returns the projection, even after
+// its delivery; a first activation of a projection already claimed is a
+// conflict.
 func (s *Store) ActivateSessionTurnProjection(
 	ctx context.Context, request storagev1.ActivateSessionTurnProjectionRequest,
 ) (*storagev1.OutboxProjection, error) {
@@ -598,10 +598,8 @@ func (s *Store) ActivateSessionTurnProjection(
 				}
 				return &projection, nil
 			}
-			if projection.InitialAvailableAt.Equal(request.AvailableAt) &&
-				!projection.AvailableAt.Equal(deferredSessionTurnProjectionTime) {
-				return &projection, nil
-			}
+			// A first activation finds the projection unclaimed, even one
+			// enqueued already available before its turn's finalization.
 			if projection.State != storagev1.OutboxProjectionPending || projection.Attempts != 0 ||
 				projection.LeaseOwner != "" || projection.LeaseExpiresAt != nil {
 				return nil, storagev1.ConflictErrorf("outbox projection %q was claimed before SessionTurn activation", projection.ID)

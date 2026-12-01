@@ -52,10 +52,10 @@ func checkCleanupTurns(ctx context.Context, tx pgx.Tx, intent storagev1.SessionC
 
 // requireSettledTurnProjections refuses to delete the Session's turns while
 // an outbox projection of one is neither delivered nor dead-lettered, or
-// while a finalized turn's recorded terminal projection is missing: a turn
-// finalized before this adapter stored outbox projections has none, and a
-// cleanup could not archive it. Repeating that turn's finalization restores
-// the projection.
+// while a finalized turn's recorded terminal projection is missing or is
+// another projection under its ID: a turn finalized before this adapter
+// stored outbox projections has none, and a cleanup could not archive it.
+// Repeating that turn's finalization restores the projection.
 func requireSettledTurnProjections(ctx context.Context, tx pgx.Tx, namespace, name string) error {
 	var unsettled, missing bool
 	if err := tx.QueryRow(ctx, `SELECT
@@ -64,7 +64,10 @@ func requireSettledTurnProjections(ctx context.Context, tx pgx.Tx, namespace, na
 				WHERE turn.namespace = $1 AND turn.session_name = $2 AND projection.state NOT IN ($4, $5)),
 			EXISTS (SELECT 1 FROM session_turns AS turn
 				WHERE turn.namespace = $1 AND turn.session_name = $2 AND turn.state = $6
-					AND NOT EXISTS (SELECT 1 FROM outbox_projections WHERE id = turn.projection_id))`,
+					AND NOT EXISTS (SELECT 1 FROM outbox_projections AS projection
+						WHERE projection.id = turn.projection_id AND projection.aggregate_kind = $3
+							AND projection.aggregate_id = turn.id AND projection.projection_kind = turn.projection_kind
+							AND projection.payload_digest = turn.projection_digest))`,
 		namespace, name, sessionTurnAggregateKind, string(storagev1.OutboxProjectionDelivered),
 		string(storagev1.OutboxProjectionDeadLetter), string(storagev1.SessionTurnFinalized)).
 		Scan(&unsettled, &missing); err != nil {
