@@ -188,6 +188,15 @@ func TestGatewayAdmissionAnswersRetainedEvents(t *testing.T) {
 	changed.Text = "another envelope"
 	_, _, err = admitGateway(t, store, epoch, acceptance(changed))
 	require.ErrorIs(t, err, storagev1.ErrDuplicateMismatch)
+
+	// Only the event's own user message in a Gateway Session retains it,
+	// not another message that took its ID.
+	createSession(t, store, epoch, "plain")
+	require.NoError(t, store.AppendMessages(writeContext(t, store, epoch, "AppendMessages"), namespace, "plain",
+		[]storagev1.SessionMessage{{ID: storagev1.GatewayUserMessageID("gev-unrelated"), Role: "user", Content: "hi"}}))
+	_, created, err = admitGateway(t, store, epoch, acceptance(gatewayEvent("unrelated", "gw-unrelated", requestTime)))
+	require.NoError(t, err)
+	require.True(t, created)
 }
 
 // A Gateway's record limits refuse an admission with ErrCapacity: accepted

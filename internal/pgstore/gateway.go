@@ -268,9 +268,16 @@ func retainedGatewayEvent(
 		return nil, fmt.Errorf("read the tombstone of external event %q: %w", candidate.ExternalEventID, err)
 	}
 	var metadata string
-	err = tx.QueryRow(ctx, `SELECT session_name, sort_order, metadata_json FROM session_messages
-		WHERE namespace = $1 AND message_id = $2 LIMIT 1`,
-		candidate.Namespace, storagev1.GatewayUserMessageID(candidate.ID)).Scan(
+	// Message IDs are unique only within a Session: only the event's own
+	// user message, which an admission appends to a Gateway Session,
+	// retains it.
+	err = tx.QueryRow(ctx, `SELECT message.session_name, message.sort_order, message.metadata_json
+		FROM session_messages AS message
+		JOIN sessions AS session ON session.namespace = message.namespace AND session.name = message.session_name
+		WHERE message.namespace = $1 AND message.message_id = $2 AND message.source_type = 'gateway-event'
+			AND message.source_ref = $3 AND session.owner_type = $4
+		ORDER BY message.id LIMIT 1`,
+		candidate.Namespace, storagev1.GatewayUserMessageID(candidate.ID), candidate.ID, gatewayOwner).Scan(
 		&retained.SessionName, &retained.TranscriptOrder, &metadata)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, storagev1.ErrNotFound
