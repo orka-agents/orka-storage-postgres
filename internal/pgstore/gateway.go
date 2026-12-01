@@ -506,10 +506,14 @@ func applyGatewayPendingLimit(ctx context.Context, tx pgx.Tx, event *storagev1.G
 
 // prepareGatewaySession creates the event's Gateway Session if it is new,
 // locks its row, and returns the transcript order of the event's user
-// message. A Session of another type or owner is ErrConflict.
+// message. A Session of another type or owner is ErrConflict, and so is the
+// name of a deleted native Session, which stays reserved.
 func prepareGatewaySession(ctx context.Context, tx pgx.Tx, event *storagev1.GatewayEvent, now time.Time) (int64, error) {
 	at, err := encodeTime(now)
 	if err != nil {
+		return 0, err
+	}
+	if err := ensureNativeSessionNameAvailable(ctx, tx, event.Namespace, event.SessionName); err != nil {
 		return 0, err
 	}
 	ownerRef := event.GatewayUID + "/" + event.BindingUID

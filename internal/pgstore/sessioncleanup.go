@@ -213,7 +213,9 @@ func checkCleanupEligibility(
 ) (reclaimLock bool, err error) {
 	if !exists {
 		if intent.SessionUID != "" && intent.Gateway == nil {
-			return false, nil
+			// A Session already gone still waits for its pending Gateway
+			// events.
+			return false, requireNoPendingGatewayEvents(ctx, tx, intent.Namespace, intent.SessionName)
 		}
 		return false, storagev1.ErrNotFound
 	}

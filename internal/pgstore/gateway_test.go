@@ -239,6 +239,13 @@ func TestGatewayAdmissionRefusesAnotherSession(t *testing.T) {
 	other.BindingUID = "other-binding"
 	_, _, err = admitGateway(t, store, epoch, acceptance(other))
 	require.ErrorIs(t, err, storagev1.ErrConflict)
+
+	// The name of a deleted native Session stays reserved.
+	execSQL(t, store, `INSERT INTO native_session_deleted_names (namespace, session_name) VALUES ($1, 'gw-native')`, namespace)
+	_, _, err = admitGateway(t, store, epoch, acceptance(gatewayEvent("native", "gw-native", requestTime)))
+	require.ErrorIs(t, err, storagev1.ErrConflict)
+	_, err = store.GetSession(t.Context(), namespace, "gw-native")
+	require.ErrorIs(t, err, storagev1.ErrNotFound)
 }
 
 // A Gateway Session that its binding's retention cleanup removed continues
@@ -442,6 +449,17 @@ func TestPendingGatewayEventsKeepTheirSession(t *testing.T) {
 	require.ErrorContains(t, err, "pending Gateway events")
 	execSQL(t, store, `UPDATE gateway_events SET state = 'Rejected' WHERE id = $1`, recorded.ID)
 	require.NoError(t, deleteSession("recorded"))
+
+	// The cleanup of a Session already gone waits for its pending events.
+	gone := gatewayEvent("gone", "gone", requestTime)
+	gone.State = storagev1.GatewayEventAccepted
+	_, _, err = admitGateway(t, store, epoch, storagev1.GatewayEventAdmission{Event: gone})
+	require.NoError(t, err)
+	err = prepareError(t, store, epoch, cleanupIntent("gone", "gone-uid"))
+	require.ErrorIs(t, err, storagev1.ErrConflict)
+	require.ErrorContains(t, err, "pending Gateway events")
+	execSQL(t, store, `UPDATE gateway_events SET state = 'Rejected' WHERE id = $1`, gone.ID)
+	prepareCleanup(t, store, epoch, cleanupIntent("gone", "gone-uid"))
 }
 
 // A Gateway Session's retention cleanup needs its owner's proof and an empty
