@@ -39,6 +39,12 @@ var ported = []string{
 	// workflow records they own.
 	`repository-monitors(/|$)`,
 	`concurrency/a_work_action_completed_while_it_is_parked_for_retry_stays_completed$`,
+	// Outbox projections: persistence, claim bounds, the delivery protocol
+	// and the outbox cases of the cross-cutting families.
+	`(outbox-persistence|outbox-claim-bounds)(/|$)`,
+	`protocols/P3_outbox_projection_delivery$`,
+	`timestamps/outbox_projections$`,
+	`lost-responses/outbox_records_commit_only_under_the_current_fence$`,
 	// The write-catalog cases of the ported writes.
 	`(write-envelopes|missing-envelopes|maintenance|durability/restart)/` + portedWrites + `(/|$)`,
 }
@@ -54,7 +60,8 @@ const portedWrites = `(AdvanceWriteWatermark|SaveResult|DeleteResult|SavePromptR
 	`AppendExecutionEventsIfAbsent|DeleteExecutionEvents|RegisterUsageWork|RegisterUsageTask|RecordUsage|` +
 	`LinkUsagePullRequest|RecordUsagePullRequest|PruneUsage|CreateSealedAgentExecutionSnapshot|` +
 	`DeleteAgentExecutionSnapshot|DeleteAgentExecutionSnapshots|SaveSealedNativeSession|StageSealedNativeSessionImport|` +
-	`CreateSessionTurnRecord|CommitSealedSessionTurnFinalization|` +
+	`CreateSessionTurnRecord|CommitSealedSessionTurnFinalization|ActivateSessionTurnProjection|` +
+	`EnqueueOutboxProjectionRecord|ClaimOutboxProjectionRecords|CompleteOutboxProjectionRecord|` +
 	`UpsertRepositoryMonitor|DeleteRepositoryMonitor|CreateMonitorRun|UpdateMonitorRun|UpsertMonitorItem|` +
 	`CreateWorkAction|UpdateWorkAction|CancelWorkActions|MarkWorkActionRetryPending|CreateActionRecord|` +
 	`UpdateActionRecord|CreateReviewRecord|CreateReviewPublishRecord|UpdateReviewPublishRecord|CreateCommandEvent|` +
@@ -67,9 +74,6 @@ var waiting = []string{
 	// Memory consolidation runs: each operation's case checks that a refused
 	// operation left none behind.
 	`task-data-fences/every_fence-checking_method_refuses_a_stale_fence(/|$)`,
-	// Outbox persistence (GetOutboxProjection): these write cases observe the
-	// turn's terminal projection.
-	`(write-envelopes|missing-envelopes|maintenance|durability/restart)/(CreateSessionTurnRecord|CommitSealedSessionTurnFinalization)(/|$)`,
 	// Connector custody.
 	`operation-receipts/removing_custody_answers_a_replay_of_its_sealed_result_with_a_conflict$`,
 }

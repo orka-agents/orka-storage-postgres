@@ -356,24 +356,17 @@ func transcriptBoundary(ctx context.Context, tx pgx.Tx, namespace, name string) 
 	return int(count), lastID, nil
 }
 
-// finalizationProjection is the part of a finalization's terminal
-// projection a turn records.
-type finalizationProjection struct {
-	id          string
-	kind        string
-	digest      string
-	availableAt time.Time
-}
-
 // normalizeSealedFinalization validates a finalization as the SQLite engine
-// does, with now, the database clock, for a missing finalization time.
+// does, with now, the database clock, for a missing finalization time. It
+// returns the terminal projection normalized for enqueueing, created at the
+// finalization time.
 //
 //nolint:gocyclo // One validation step per field of the request, in the SQLite engine's order.
 func normalizeSealedFinalization(
 	request storagev1.SealedSessionTurnFinalization, now time.Time,
-) (storagev1.SealedSessionTurnFinalization, finalizationProjection, error) {
-	fail := func(err error) (storagev1.SealedSessionTurnFinalization, finalizationProjection, error) {
-		return storagev1.SealedSessionTurnFinalization{}, finalizationProjection{}, err
+) (storagev1.SealedSessionTurnFinalization, storagev1.OutboxProjection, error) {
+	fail := func(err error) (storagev1.SealedSessionTurnFinalization, storagev1.OutboxProjection, error) {
+		return storagev1.SealedSessionTurnFinalization{}, storagev1.OutboxProjection{}, err
 	}
 	if err := request.Key.Validate(); err != nil {
 		return fail(err)
@@ -434,7 +427,7 @@ func normalizeSealedFinalization(
 		return fail(storagev1.ValidationErrorf("publication receipt requires a publication ID"))
 	}
 	request.FinalizedAt = controlTime(request.FinalizedAt, now)
-	projection, err := normalizeFinalizationProjection(request.Projection, request.FinalizedAt)
+	projection, err := normalizeOutboxProjection(request.Projection, request.Fence, request.FinalizedAt)
 	if err != nil {
 		return fail(err)
 	}
@@ -442,59 +435,10 @@ func normalizeSealedFinalization(
 	if err != nil {
 		return fail(err)
 	}
-	if strings.TrimSpace(request.Projection.AggregateKind) != sessionTurnAggregateKind ||
-		strings.TrimSpace(request.Projection.AggregateID) != turnID {
+	if projection.AggregateKind != sessionTurnAggregateKind || projection.AggregateID != turnID {
 		return fail(storagev1.ValidationErrorf("finalization projection must target SessionTurn aggregate %q", turnID))
 	}
 	return request, projection, nil
-}
-
-// normalizeFinalizationProjection validates a finalization's new terminal
-// projection as the SQLite engine validates a new outbox projection.
-func normalizeFinalizationProjection(projection storagev1.OutboxProjection, finalizedAt time.Time) (finalizationProjection, error) {
-	for field, value := range map[string]string{
-		"outbox projection ID":   strings.TrimSpace(projection.ID),
-		"outbox aggregate kind":  strings.TrimSpace(projection.AggregateKind),
-		"outbox aggregate ID":    strings.TrimSpace(projection.AggregateID),
-		"outbox projection kind": strings.TrimSpace(projection.ProjectionKind),
-	} {
-		if err := storagev1.ValidateControlIdentifier(field, value); err != nil {
-			return finalizationProjection{}, err
-		}
-	}
-	if err := storagev1.ValidateControlPayload("outbox payload", projection.Payload); err != nil {
-		return finalizationProjection{}, err
-	}
-	if err := storagev1.ValidateCanonicalDigest("outbox payload digest", projection.PayloadDigest); err != nil {
-		return finalizationProjection{}, err
-	}
-	if storagev1.CanonicalBytesDigest(projection.Payload) != projection.PayloadDigest {
-		return finalizationProjection{}, storagev1.ValidationErrorf("outbox payload digest does not match payload bytes")
-	}
-	if projection.State != "" && projection.State != storagev1.OutboxProjectionPending {
-		return finalizationProjection{}, storagev1.ValidationErrorf("new outbox projection must start in %s", storagev1.OutboxProjectionPending)
-	}
-	if projection.Version != 0 && projection.Version != 1 {
-		return finalizationProjection{}, storagev1.ValidationErrorf("new outbox projection version must be zero or one")
-	}
-	if projection.Attempts != 0 || projection.LeaseOwner != "" || projection.LeaseExpiresAt != nil ||
-		projection.DeliveryDigest != "" || projection.DeliveredAt != nil || projection.LastOperationID != "" ||
-		projection.LastOperationDigest != "" {
-		return finalizationProjection{}, storagev1.ValidationErrorf("new outbox projection must not include delivery state")
-	}
-	return finalizationProjection{
-		id:          strings.TrimSpace(projection.ID),
-		kind:        strings.TrimSpace(projection.ProjectionKind),
-		digest:      projection.PayloadDigest,
-		availableAt: projectionAvailableAt(projection, finalizedAt),
-	}, nil
-}
-
-func projectionAvailableAt(projection storagev1.OutboxProjection, fallback time.Time) time.Time {
-	if projection.AvailableAt.IsZero() {
-		return fallback.UTC()
-	}
-	return projection.AvailableAt.UTC()
 }
 
 // validateFinalizationMessageIDs requires an ID for each message a
@@ -563,13 +507,13 @@ func validateSealedNativeFinalization(request storagev1.SealedSessionTurnFinaliz
 // finalizationMatches reports whether a finalized turn records the
 // finalization request, so a repeated request returns it.
 func finalizationMatches(
-	turn storagev1.SessionTurn, request storagev1.SealedSessionTurnFinalization, projection finalizationProjection,
+	turn storagev1.SessionTurn, request storagev1.SealedSessionTurnFinalization, projection storagev1.OutboxProjection,
 ) bool {
 	return turn.FinalizationDigest == request.FinalizationDigest && turn.TerminalKind == request.TerminalKind &&
 		turn.NativeSessionDigest == request.NativeSessionDigest && turn.TerminalContent == request.TerminalContent &&
 		turn.PublicationID == request.PublicationID && samePublicationReceipt(turn.PublicationReceipt, request.PublicationReceipt) &&
-		turn.ProjectionID == projection.id && turn.ProjectionKind == projection.kind &&
-		turn.ProjectionDigest == projection.digest && turn.ProjectionAvailableAt.Equal(projection.availableAt)
+		turn.ProjectionID == projection.ID && turn.ProjectionKind == projection.ProjectionKind &&
+		turn.ProjectionDigest == projection.PayloadDigest && turn.ProjectionAvailableAt.Equal(projection.InitialAvailableAt)
 }
 
 // samePublicationReceipt compares receipts as they are stored, as JSON: a
@@ -616,7 +560,7 @@ func (s *Store) CommitSealedSessionTurnFinalization(
 				// A repeat that leaves both times to the database clock
 				// gets a later clock reading; the stored ones stand.
 				if finalization.FinalizedAt.IsZero() && finalization.Projection.AvailableAt.IsZero() {
-					projection.availableAt = turn.ProjectionAvailableAt
+					projection.InitialAvailableAt = turn.ProjectionAvailableAt
 				}
 				if finalizationMatches(turn, request, projection) {
 					return &turn, nil
@@ -662,6 +606,13 @@ func (s *Store) CommitSealedSessionTurnFinalization(
 			if err := finalizeTurnRecord(ctx, tx, turn.ID, request, projection); err != nil {
 				return nil, err
 			}
+			// The projection waits, unclaimable, for the controller to
+			// activate it once the finalization is published.
+			deferred := projection
+			deferred.AvailableAt = deferredSessionTurnProjectionTime
+			if _, err := enqueueOutboxProjection(ctx, tx, deferred, true); err != nil {
+				return nil, err
+			}
 			turn.State = storagev1.SessionTurnFinalized
 			turn.TerminalKind = request.TerminalKind
 			turn.TerminalContent = request.TerminalContent
@@ -672,10 +623,10 @@ func (s *Store) CommitSealedSessionTurnFinalization(
 				receipt := *request.PublicationReceipt
 				turn.PublicationReceipt = &receipt
 			}
-			turn.ProjectionID = projection.id
-			turn.ProjectionKind = projection.kind
-			turn.ProjectionDigest = projection.digest
-			turn.ProjectionAvailableAt = projection.availableAt
+			turn.ProjectionID = projection.ID
+			turn.ProjectionKind = projection.ProjectionKind
+			turn.ProjectionDigest = projection.PayloadDigest
+			turn.ProjectionAvailableAt = projection.InitialAvailableAt
 			turn.ControllerEpochName = request.Fence.Name
 			turn.ControllerEpoch = request.Fence.Epoch
 			turn.Version++
@@ -752,7 +703,7 @@ func finalizeSessionTranscript(ctx context.Context, tx pgx.Tx, request storagev1
 // Finalized.
 func finalizeTurnRecord(
 	ctx context.Context, tx pgx.Tx, turnID string, request storagev1.SealedSessionTurnFinalization,
-	projection finalizationProjection,
+	projection storagev1.OutboxProjection,
 ) error {
 	var receipt []byte
 	if request.PublicationReceipt != nil {
@@ -766,7 +717,7 @@ func finalizeTurnRecord(
 	if err != nil {
 		return err
 	}
-	availableAt, err := encodeTime(projection.availableAt)
+	availableAt, err := encodeTime(projection.InitialAvailableAt)
 	if err != nil {
 		return err
 	}
@@ -777,8 +728,8 @@ func finalizeTurnRecord(
 			version = version + 1, finalized_at = $15, updated_at = $15
 		WHERE id = $1 AND version = $2 AND state = 'Open'`,
 		turnID, request.ExpectedTurnVersion, string(storagev1.SessionTurnFinalized), string(request.TerminalKind),
-		request.TerminalContent, request.FinalizationDigest, request.PublicationID, receipt, projection.id,
-		projection.kind, projection.digest, availableAt, request.Fence.Name, request.Fence.Epoch, finalizedAt)
+		request.TerminalContent, request.FinalizationDigest, request.PublicationID, receipt, projection.ID,
+		projection.ProjectionKind, projection.PayloadDigest, availableAt, request.Fence.Name, request.Fence.Epoch, finalizedAt)
 	if err != nil {
 		return fmt.Errorf("finalize session turn %q: %w", turnID, err)
 	}

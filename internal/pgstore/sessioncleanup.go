@@ -252,7 +252,7 @@ func checkCleanupEligibility(
 		return false, storagev1.ConflictErrorf("legacy session %s/%s has no SessionTurn proof for Kubernetes Session UID %q",
 			intent.Namespace, intent.SessionName, intent.SessionUID)
 	}
-	if err := requireSettledTurnProjections(intent, turns); err != nil {
+	if err := requireSettledTurnProjections(ctx, tx, intent.Namespace, intent.SessionName); err != nil {
 		return false, err
 	}
 	return guard.activeTask != "", nil
@@ -565,15 +565,14 @@ func (s *Store) PrepareSessionCleanup(
 // generation, in one transaction. Completing an already completed cleanup
 // with the same operation succeeds.
 //
-// It deletes the Session's turns. The SQLite engine also archives the turns
-// as turn cleanup receipts with their settled outbox projections, deletes
-// the projections and the Session's control record; the layers that add
-// those records add those steps. The eligibility check refuses a Session
-// whose turns' projections have not settled, so no turn is deleted
-// unarchived. The Session's native state goes with it, and a name deleted
-// with native state stays reserved, as DeleteSession leaves it. The
-// Session's execution events leave its timeline, as DeleteSession detaches
-// them.
+// It archives each of the Session's turns as a turn cleanup receipt with
+// its settled terminal projection, then deletes the projections and the
+// turns. The SQLite engine also deletes the Session's control record; the
+// layer that adds that record adds that step. The eligibility check
+// refuses a Session whose turns' projections have not settled. The
+// Session's native state goes with it, and a name deleted with native
+// state stays reserved, as DeleteSession leaves it. The Session's execution
+// events leave its timeline, as DeleteSession detaches them.
 func (s *Store) CompleteSessionCleanup(ctx context.Context, request storagev1.CompleteSessionCleanupRequest) error {
 	_, err := writeOperation(ctx, s, "CompleteSessionCleanup", nil,
 		func(ctx context.Context, tx pgx.Tx, now time.Time) (noResult, error) {
@@ -609,6 +608,12 @@ func (s *Store) CompleteSessionCleanup(ctx context.Context, request storagev1.Co
 				return noResult{}, storagev1.ErrNotFound
 			}
 			if _, err := checkCleanupEligibility(ctx, tx, *intent, guard, exists); err != nil {
+				return noResult{}, err
+			}
+			if err := archiveCleanupTurns(ctx, tx, *intent); err != nil {
+				return noResult{}, err
+			}
+			if err := deleteTurnProjections(ctx, tx, namespace, name); err != nil {
 				return noResult{}, err
 			}
 			if _, err := tx.Exec(ctx, `DELETE FROM session_turns WHERE namespace = $1 AND session_name = $2`,
@@ -724,9 +729,10 @@ func (s *Store) ListSessionCleanupTurns(ctx context.Context, request storagev1.S
 // storagev1.SessionTurnCleanupReceiptStore: the archived evidence of a turn
 // of a Session whose cleanup completed, only while the Session is gone.
 //
-// No Session turn of the receipt may remain. The SQLite engine also
-// requires that no outbox projection or Session control record remains for
-// it; the layers that add those records add those conditions.
+// No Session turn of the receipt, nor an outbox projection of that turn,
+// may remain. The SQLite engine also requires that no Session control
+// record remains for it; the layer that adds that record adds that
+// condition.
 func (s *Store) GetSessionTurnCleanupReceipt(
 	ctx context.Context, namespace, sessionName, promptAttemptID string,
 ) (*storagev1.SessionTurnCleanupReceipt, error) {
@@ -746,8 +752,11 @@ func (s *Store) GetSessionTurnCleanupReceipt(
 			WHERE receipt.namespace = $1 AND receipt.session_name = $2 AND receipt.prompt_attempt_id = $3
 				AND NOT EXISTS (SELECT 1 FROM sessions WHERE namespace = $1 AND name = $2)
 				AND NOT EXISTS (SELECT 1 FROM session_turns WHERE id = receipt.turn_id)
+				AND NOT EXISTS (SELECT 1 FROM outbox_projections
+					WHERE aggregate_kind = $4 AND aggregate_id = receipt.turn_id)
 				AND NOT EXISTS (SELECT 1 FROM session_cleanup_intents WHERE namespace = $1 AND session_name = $2)`,
-			namespace, sessionName, promptAttemptID).Scan(&encoded, &digest, &sessionUID, &turnID, &operationID, &operationDigest)
+			namespace, sessionName, promptAttemptID, sessionTurnAggregateKind).
+			Scan(&encoded, &digest, &sessionUID, &turnID, &operationID, &operationDigest)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return storagev1.ErrNotFound
 		}

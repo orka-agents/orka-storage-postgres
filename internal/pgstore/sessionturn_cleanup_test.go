@@ -25,26 +25,36 @@ func prepareError(t *testing.T, store *pgstore.Store, epoch storagev1.Controller
 }
 
 // A cleanup refuses a Session whose turn is open, and a Session with turns
-// whose terminal projections have not settled; this adapter settles none
-// yet.
+// whose terminal projections have not settled. A dead-lettered projection
+// has settled: the cleanup completes and archives the turn with it.
 func TestCleanupJudgesTheSessionsTurns(t *testing.T) {
 	store := newDataset(t)
 	epoch := advance(t, store)
 	createSession(t, store, epoch, "turned")
 	bindSession(t, store, epoch, "turned")
-	createTurn(t, store, epoch, "turned")
+	turn := createTurn(t, store, epoch, "turned")
 	intent := cleanupIntent("turned", turnKey("turned").SessionUID)
 	err := prepareError(t, store, epoch, intent)
 	require.ErrorIs(t, err, storagev1.ErrConflict)
 	require.ErrorContains(t, err, "open or not under")
 
-	_, err = finalize(t, store, epoch, finalization(epoch, "turned", "done"))
+	request := finalization(epoch, "turned", "done")
+	_, err = finalize(t, store, epoch, request)
 	require.NoError(t, err)
 	err = prepareError(t, store, epoch, intent)
 	require.ErrorIs(t, err, storagev1.ErrConflict)
 	require.ErrorContains(t, err, "terminal projections have not settled")
 	_, err = store.GetSessionCleanupIntent(t.Context(), namespace, "turned")
 	require.ErrorIs(t, err, storagev1.ErrNotFound)
+
+	settleTurnProjection(t, store, epoch, request, storagev1.OutboxProjectionDeadLetter)
+	prepareCleanup(t, store, epoch, intent)
+	require.NoError(t, completeCleanup(t, store, epoch, intent))
+	receipt, err := store.GetSessionTurnCleanupReceipt(t.Context(), namespace, "turned", turn.PromptAttemptID)
+	require.NoError(t, err)
+	require.Equal(t, storagev1.OutboxProjectionDeadLetter, receipt.ProjectionState)
+	require.Empty(t, receipt.DeliveryDigest)
+	require.Nil(t, receipt.DeliveredAt)
 }
 
 // A transcript-only cleanup refuses a Session with turns, and a turn with a
@@ -90,8 +100,9 @@ func TestATurnProvesAnUnboundSessionIdentity(t *testing.T) {
 }
 
 // The cleanup turn listing returns the finalized turns under the plan
-// without their prompts or terminal content, and completion refuses while
-// the turns' projections have not settled.
+// without their prompts or terminal content. Completion refuses while the
+// turns' projections have not settled; once they have, it archives each
+// turn with its delivered projection and deletes both.
 func TestCleanupListsTheSessionsTurns(t *testing.T) {
 	store := newDataset(t)
 	epoch := advance(t, store)
@@ -105,7 +116,8 @@ func TestCleanupListsTheSessionsTurns(t *testing.T) {
 	execSQL(t, store, `CREATE TABLE parked_intents AS SELECT * FROM session_cleanup_intents`)
 	execSQL(t, store, `DELETE FROM session_cleanup_intents`)
 	turn := createTurn(t, store, epoch, "turned")
-	_, err := finalize(t, store, epoch, finalization(epoch, "turned", "done"))
+	request := finalization(epoch, "turned", "done")
+	_, err := finalize(t, store, epoch, request)
 	require.NoError(t, err)
 	execSQL(t, store, `INSERT INTO session_cleanup_intents SELECT * FROM parked_intents`)
 
@@ -120,9 +132,32 @@ func TestCleanupListsTheSessionsTurns(t *testing.T) {
 	require.ErrorIs(t, completeCleanup(t, store, epoch, intent), storagev1.ErrConflict)
 	_, err = store.GetSessionTurn(t.Context(), turn.ID)
 	require.NoError(t, err, "a refused completion keeps the turn")
+	_, err = store.GetSessionTurnCleanupReceipt(t.Context(), namespace, "turned", turn.PromptAttemptID)
+	require.ErrorIs(t, err, storagev1.ErrNotFound, "a refused completion archives nothing")
+
+	delivered := settleTurnProjection(t, store, epoch, request, storagev1.OutboxProjectionDelivered)
+	require.NoError(t, completeCleanup(t, store, epoch, intent))
+	_, err = store.GetSessionTurn(t.Context(), turn.ID)
+	require.ErrorIs(t, err, storagev1.ErrNotFound)
+	_, err = store.GetOutboxProjection(t.Context(), request.Projection.ID)
+	require.ErrorIs(t, err, storagev1.ErrNotFound, "the projection went with its turn")
+	receipt, err := store.GetSessionTurnCleanupReceipt(t.Context(), namespace, "turned", turn.PromptAttemptID)
+	require.NoError(t, err)
+	require.Equal(t, turn.ID, receipt.TurnID)
+	require.Equal(t, intent.OperationID, receipt.OperationID)
+	require.Equal(t, request.Projection.ID, receipt.ProjectionID)
+	require.Equal(t, request.Projection.ProjectionKind, receipt.ProjectionKind)
+	require.Equal(t, turn.ID, receipt.AggregateID)
+	require.Equal(t, []byte(request.Projection.Payload), receipt.Payload)
+	require.Equal(t, storagev1.OutboxProjectionDelivered, receipt.ProjectionState)
+	require.Equal(t, delivered.DeliveryDigest, receipt.DeliveryDigest)
+	require.NotNil(t, receipt.DeliveredAt)
+	require.True(t, delivered.DeliveredAt.Equal(*receipt.DeliveredAt))
+	require.True(t, request.FinalizedAt.Equal(receipt.FinalizedAt))
 }
 
-// A turn cleanup receipt is served only once no turn of its ID remains.
+// A turn cleanup receipt is served only once no turn of its ID, and no
+// projection of that turn, remains.
 func TestATurnCleanupReceiptWaitsForTheTurn(t *testing.T) {
 	store := newDataset(t)
 	epoch := advance(t, store)
@@ -157,6 +192,14 @@ func TestATurnCleanupReceiptWaitsForTheTurn(t *testing.T) {
 	_, err = store.GetSessionTurnCleanupReceipt(t.Context(), namespace, "gone", turn.PromptAttemptID)
 	require.ErrorIs(t, err, storagev1.ErrNotFound, "the turn still exists")
 	execSQL(t, store, `DELETE FROM session_turns WHERE id = $1`, turn.ID)
+	_, err = enqueue(t, store, epoch, &storagev1.OutboxProjection{
+		ID: receipt.ProjectionID, AggregateKind: "SessionTurn", AggregateID: turn.ID, ProjectionKind: receipt.ProjectionKind,
+		Payload: payload, PayloadDigest: receipt.PayloadDigest,
+	})
+	require.NoError(t, err)
+	_, err = store.GetSessionTurnCleanupReceipt(t.Context(), namespace, "gone", turn.PromptAttemptID)
+	require.ErrorIs(t, err, storagev1.ErrNotFound, "a projection of the turn still exists")
+	execSQL(t, store, `DELETE FROM outbox_projections WHERE id = $1`, receipt.ProjectionID)
 	got, err := store.GetSessionTurnCleanupReceipt(t.Context(), namespace, "gone", turn.PromptAttemptID)
 	require.NoError(t, err)
 	require.Equal(t, turn.ID, got.TurnID)

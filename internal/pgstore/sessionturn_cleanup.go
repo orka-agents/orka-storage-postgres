@@ -12,8 +12,8 @@ import (
 // A Session's cleanup judges its SessionTurns: every turn must be finalized
 // under the cleanup's Session UID and its terminal projection settled.
 // Completion archives each turn's finalization evidence with its settled
-// projection; the outbox layer, which stores the projections, adds the
-// archive. Until then no Session with turns reaches completion.
+// projection as a turn cleanup receipt, then deletes the projections with
+// the turns.
 
 // checkCleanupTurns refuses a cleanup of a Session with a turn that is open,
 // belongs to another Session UID or carries a malformed outcome marker, and
@@ -50,14 +50,83 @@ func checkCleanupTurns(ctx context.Context, tx pgx.Tx, intent storagev1.SessionC
 	return count, nil
 }
 
-// requireSettledTurnProjections refuses a cleanup while a turn's terminal
-// outbox projection is neither delivered nor dead-lettered. This adapter
-// does not deliver outbox projections yet, so no turn's projection has
-// settled: a Session with turns is not cleaned up.
-func requireSettledTurnProjections(intent storagev1.SessionCleanupIntent, turns int) error {
-	if turns > 0 {
+// requireSettledTurnProjections refuses to delete the Session's turns while
+// a terminal outbox projection of one is neither delivered nor
+// dead-lettered.
+func requireSettledTurnProjections(ctx context.Context, tx pgx.Tx, namespace, name string) error {
+	var unsettled bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM outbox_projections AS projection
+			JOIN session_turns AS turn ON projection.aggregate_kind = $3 AND projection.aggregate_id = turn.id
+			WHERE turn.namespace = $1 AND turn.session_name = $2 AND projection.state NOT IN ($4, $5))`,
+		namespace, name, sessionTurnAggregateKind, string(storagev1.OutboxProjectionDelivered),
+		string(storagev1.OutboxProjectionDeadLetter)).Scan(&unsettled); err != nil {
+		return fmt.Errorf("read the turn projections of session %s/%s: %w", namespace, name, err)
+	}
+	if unsettled {
 		return storagev1.ConflictErrorf("session %s/%s has turns whose terminal projections have not settled",
-			intent.Namespace, intent.SessionName)
+			namespace, name)
+	}
+	return nil
+}
+
+// deleteTurnProjections deletes the outbox projections of the Session's
+// turns, before the turns themselves.
+func deleteTurnProjections(ctx context.Context, tx pgx.Tx, namespace, name string) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM outbox_projections
+		WHERE aggregate_kind = $3
+			AND aggregate_id IN (SELECT id FROM session_turns WHERE namespace = $1 AND session_name = $2)`,
+		namespace, name, sessionTurnAggregateKind); err != nil {
+		return fmt.Errorf("delete the turn projections of session %s/%s: %w", namespace, name, err)
+	}
+	return nil
+}
+
+// archiveCleanupTurns records, for each of the Session's turns, a turn
+// cleanup receipt: its finalization evidence with its terminal projection
+// as it settled.
+func archiveCleanupTurns(ctx context.Context, tx pgx.Tx, intent storagev1.SessionCleanupIntent) error {
+	turns, err := listCleanupTurns(ctx, tx, intent)
+	if err != nil {
+		return err
+	}
+	for _, turn := range turns {
+		projection, err := readOutboxProjection(ctx, tx, turn.ProjectionID, false)
+		if err != nil {
+			return fmt.Errorf("archive Session turn %q terminal projection: %w", turn.ID, err)
+		}
+		if turn.ProjectionKind != projection.ProjectionKind {
+			return storagev1.ConflictErrorf("Session turn %q does not match its terminal projection kind", turn.ID)
+		}
+		receipt := storagev1.SessionTurnCleanupReceipt{
+			Namespace: intent.Namespace, SessionName: intent.SessionName,
+			OperationID: intent.OperationID, OperationDigest: intent.OperationDigest,
+			TurnID: turn.ID, Key: turn.Key, PromptAttemptID: turn.PromptAttemptID,
+			TerminalKind: turn.TerminalKind, FinalizedAt: *turn.FinalizedAt,
+			PublicationID: turn.PublicationID, PublicationReceipt: turn.PublicationReceipt,
+			ProjectionID: turn.ProjectionID, ProjectionKind: turn.ProjectionKind, ProjectionDigest: turn.ProjectionDigest,
+			AggregateKind: projection.AggregateKind, AggregateID: projection.AggregateID,
+			Payload: []byte(projection.Payload), PayloadDigest: projection.PayloadDigest,
+			ProjectionState: projection.State, DeliveryDigest: projection.DeliveryDigest, DeliveredAt: projection.DeliveredAt,
+		}
+		if err := receipt.Validate(intent.Namespace, intent.SessionName, turn.ID); err != nil {
+			return err
+		}
+		encoded, err := json.Marshal(receipt)
+		if err != nil {
+			return fmt.Errorf("encode the cleanup receipt of Session turn %q: %w", turn.ID, err)
+		}
+		inserted, err := tx.Exec(ctx, `INSERT INTO session_turn_cleanup_receipts (turn_id, prompt_attempt_id, namespace,
+				session_name, session_uid, receipt_digest, receipt)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+			ON CONFLICT DO NOTHING`,
+			turn.ID, turn.PromptAttemptID, intent.Namespace, intent.SessionName, intent.SessionUID,
+			storagev1.CanonicalBytesDigest(encoded), encoded)
+		if err != nil {
+			return fmt.Errorf("archive Session turn cleanup receipt: %w", err)
+		}
+		if inserted.RowsAffected() != 1 {
+			return storagev1.ConflictErrorf("Session turn %q or its prompt attempt already has a cleanup receipt", turn.ID)
+		}
 	}
 	return nil
 }
