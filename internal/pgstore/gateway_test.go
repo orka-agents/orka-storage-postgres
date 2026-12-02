@@ -3,6 +3,7 @@ package pgstore_test
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"fmt"
 	"testing"
 	"time"
 
@@ -801,5 +802,51 @@ func TestGatewayEventForTaskChecksTheTaskDataFence(t *testing.T) {
 
 	require.NoError(t, store.DeleteResult(writeContext(t, store, epoch, "DeleteResult"), namespace, taskName))
 	_, err = store.GetGatewayEventForTask(storagev1.WithTaskDataFence(t.Context(), fence), namespace, taskName, "uid-1")
+	require.ErrorIs(t, err, storagev1.ErrTaskDataCleanupChanged)
+}
+
+// A batch read of Task keys returns each Task's latest event, as the single
+// lookup does, in one query however many keys it reads, and checks the Task
+// data fence its context carries.
+func TestGatewayEventsForTasks(t *testing.T) {
+	log := &sendLog{}
+	store := newDataset(t, log.trace)
+	epoch := advance(t, store)
+	fence := registeredTask(t, store, epoch)
+	older := gatewayEvent("older", "gw-older", requestTime)
+	older.TaskName = taskName
+	linkGatewayTask(t, store, epoch, accept(t, store, epoch, older), "uid-1")
+	newer := gatewayEvent("newer", "gw-newer", requestTime.Add(time.Second))
+	newer.TaskName = taskName
+	linkGatewayTask(t, store, epoch, accept(t, store, epoch, newer), "uid-1")
+	other := gatewayEvent("other", "gw-other", requestTime.Add(2*time.Second))
+	linkGatewayTask(t, store, epoch, accept(t, store, epoch, other), "uid-2")
+
+	single, err := store.GetGatewayEventForTask(t.Context(), namespace, taskName, "uid-1")
+	require.NoError(t, err)
+	require.Equal(t, newer.ID, single.ID, "a Task's latest event")
+	keys := make([]storagev1.GatewayTaskKey, 0, 43)
+	keys = append(keys,
+		storagev1.GatewayTaskKey{Namespace: namespace, TaskName: other.TaskName, TaskUID: "uid-2"},
+		storagev1.GatewayTaskKey{Namespace: namespace, TaskName: taskName, TaskUID: "missing"},
+		storagev1.GatewayTaskKey{Namespace: namespace, TaskName: taskName, TaskUID: "uid-1"},
+	)
+	for i := range 40 {
+		keys = append(keys, storagev1.GatewayTaskKey{Namespace: namespace, TaskName: fmt.Sprintf("absent-%d", i), TaskUID: "uid"})
+	}
+	log.take()
+	events, err := store.ListGatewayEventsForTasks(t.Context(), keys)
+	require.NoError(t, err)
+	require.Len(t, events, 2)
+	require.Equal(t, other.ID, events[0].ID)
+	require.Equal(t, *single, events[1])
+	require.Len(t, log.take(), 3, "the BEGIN and the dataset row, one query for every key, and the COMMIT")
+
+	ctx := storagev1.WithTaskDataFence(t.Context(), fence)
+	events, err = store.ListGatewayEventsForTasks(ctx, keys[2:3])
+	require.NoError(t, err)
+	require.Len(t, events, 1)
+	require.NoError(t, store.DeleteResult(writeContext(t, store, epoch, "DeleteResult"), namespace, taskName))
+	_, err = store.ListGatewayEventsForTasks(ctx, keys[2:3])
 	require.ErrorIs(t, err, storagev1.ErrTaskDataCleanupChanged)
 }
