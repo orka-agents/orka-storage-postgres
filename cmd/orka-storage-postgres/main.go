@@ -20,6 +20,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
@@ -207,6 +208,25 @@ func run(ctx context.Context, args []string, output io.Writer, logger *slog.Logg
 		logger.Warn("serving an incomplete build: the methods listed return ErrIncompatible",
 			"missing", len(missing), "methods", missing)
 	}
+	return serve(ctx, opts, store, logger)
+}
+
+// descriptionMaxAge is how old a description of the dataset may be for the
+// wire server to admit a read that names the dataset on it, instead of
+// describing the Store first. The dataset changes under the adapter only by
+// an operator's switch, which the controller's hold fences, and every
+// transaction reads the dataset row again.
+const descriptionMaxAge = 5 * time.Second
+
+// provider is what the adapter serves: both parts of the contract, from
+// one Store.
+type provider interface {
+	storagev1.StateProvider
+	storagev1.ArtifactProvider
+}
+
+// serve serves store over the wire until ctx ends, as opts configure it.
+func serve(ctx context.Context, opts options, store provider, logger *slog.Logger) error {
 	return adapterkit.Serve(ctx, adapterkit.Config{
 		State:                 store,
 		Artifacts:             store,
@@ -221,6 +241,7 @@ func run(ctx context.Context, args []string, output io.Writer, logger *slog.Logg
 		ClientCAFile:          opts.clientCAFile,
 		AllowedClientURIs:     opts.clientURIs,
 		AllowedClientDNSNames: opts.clientDNSNames,
+		DescriptionMaxAge:     descriptionMaxAge,
 		Logger:                logger,
 	})
 }
