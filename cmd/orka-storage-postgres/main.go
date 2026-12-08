@@ -40,6 +40,8 @@ const (
 	adapterName    = "orka-storage-postgres"
 	serveCommand   = "serve"
 	migrateCommand = "migrate"
+	migrateAuto    = "auto"
+	migrateOff     = "off"
 	// databaseURLEnv holds the connection string when --database-url is
 	// not given.
 	databaseURLEnv = "ORKA_STORAGE_POSTGRES_DATABASE_URL"
@@ -107,7 +109,7 @@ func parseOptions(args []string, output io.Writer) (command string, opts options
 	flags.StringVar(&opts.durability, "durability", string(storagev1.DurabilityLocalFsync),
 		"durability class the server supports: local-fsync; synchronous-replicated for a server with synchronous high "+
 			"availability; local-buffered for a development server that does not sync its commits")
-	flags.StringVar(&opts.migrate, "migrate", "auto", "migrate the dataset schema before serving: auto or off")
+	flags.StringVar(&opts.migrate, "migrate", migrateAuto, "migrate the dataset schema before serving: auto or off")
 	flags.IntVar(&opts.maxConns, "max-conns", 16, "connections in the main pool")
 	flags.IntVar(&opts.controlMaxConns, "control-max-conns", 2, "connections reserved for health and ownership calls")
 	flags.BoolVar(&opts.allowIncomplete, "allow-incomplete", false,
@@ -139,7 +141,7 @@ func parseOptions(args []string, output io.Writer) (command string, opts options
 	switch {
 	case opts.databaseURL == "":
 		return "", options{}, errors.New("--database-url is required")
-	case opts.migrate != "auto" && opts.migrate != "off":
+	case opts.migrate != migrateAuto && opts.migrate != migrateOff:
 		return "", options{}, fmt.Errorf("--migrate must be auto or off, not %q", opts.migrate)
 	case opts.maxConns < 1 || opts.controlMaxConns < 1:
 		return "", options{}, errors.New("--max-conns and --control-max-conns must be at least 1")
@@ -167,7 +169,7 @@ func run(ctx context.Context, args []string, output io.Writer, logger *slog.Logg
 		return fmt.Errorf("this build implements the storage contract only in part (%d methods missing); "+
 			"it serves only with --allow-incomplete", len(pgstore.UnimplementedMethods()))
 	}
-	if command == migrateCommand || opts.migrate == "auto" {
+	if command == migrateCommand || opts.migrate == migrateAuto {
 		if err := migrate(ctx, opts, connOptions); err != nil {
 			return err
 		}

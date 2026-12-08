@@ -38,6 +38,8 @@ var ported = []string{
 	// Repository monitors: monitors, runs, items, work actions and the
 	// workflow records they own.
 	`repository-monitors(/|$)`,
+	`security(/|$)`,
+	`scan-ingestion(/|$)`,
 	`concurrency/a_work_action_completed_while_it_is_parked_for_retry_stays_completed$`,
 	// Outbox projections: persistence, claim bounds, the delivery protocol
 	// and the outbox cases of the cross-cutting families.
@@ -72,7 +74,12 @@ const portedWrites = `(AdvanceWriteWatermark|SaveResult|DeleteResult|SavePromptR
 	`CreateWorkAction|UpdateWorkAction|CancelWorkActions|MarkWorkActionRetryPending|CreateActionRecord|` +
 	`UpdateActionRecord|CreateReviewRecord|CreateReviewPublishRecord|UpdateReviewPublishRecord|CreateCommandEvent|` +
 	`UpdateCommandEvent|CreateImplementationJob|UpdateImplementationJob|CreateGitHubMutationRecord|` +
-	`UpdateGitHubMutationRecord|CreateRepairJob|UpdateRepairJob|CreateMonitorEvent)`
+	`UpdateGitHubMutationRecord|CreateRepairJob|UpdateRepairJob|CreateMonitorEvent|` +
+	`CreateScanRun|UpdateScanRun|RequestScanRunCancellation|CompleteScanRunCancellation|` +
+	`UpsertReviewSlice|UpdateReviewSliceStatus|SaveThreatModel|SaveThreatModelIfVersion|` +
+	`UpsertFinding|UpsertObservedFinding|UpdateFindingState|ResolveFindingIfCurrent|MarkFindingDuplicate|` +
+	`CreatePatchProposal|UpdatePatchProposal|BindPatchProposalPublicationEvidence|CreateDroppedFinding|` +
+	`CommitScanTaskIngestion|CompleteScanTaskIngestion)`
 
 // gatewayEventWrites matches the writes of GatewayEventStore.
 const gatewayEventWrites = `(AdmitGatewayEvent|ClaimNextGatewayEvent|RenewGatewayEventClaim|` +
