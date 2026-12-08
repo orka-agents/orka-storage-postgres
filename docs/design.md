@@ -95,8 +95,8 @@ docs/                        this note and operator documentation
   tagged, and is replaced by the next tag.
 - **Vendored contract.** For now the module builds against a pre-release
   copy of `pkg/storage` in `third_party/orka-storage`, through a `replace`
-  directive in `go.mod`. That copy is `ContractRevision` 19 and wire
-  `ProtocolRevision` 9: it adds wire services for the families after layer 3,
+  directive in `go.mod`. That copy is `ContractRevision` 20 and wire
+  `ProtocolRevision` 13: it adds wire services for the families after layer 3,
   and adapterkit's Kubernetes ServiceAccount token authentication. The copy is
   not edited here. It is replaced, together with the `replace` directive, by
   the first tag that carries that revision.
