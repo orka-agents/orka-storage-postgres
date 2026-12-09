@@ -194,6 +194,12 @@ func (s *Server) describe(ctx context.Context) (storagev1.ProviderInfo, error) {
 
 func (s *Server) describeNumbered(ctx context.Context) (storagev1.ProviderInfo, uint64, error) {
 	seq := s.describeSeq.Add(1)
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			s.expire(seq)
+			panic(recovered)
+		}
+	}()
 	started := time.Now()
 	var info storagev1.ProviderInfo
 	var err error
@@ -203,7 +209,7 @@ func (s *Server) describeNumbered(ctx context.Context) (storagev1.ProviderInfo, 
 		info, err = s.artifacts.Describe(ctx)
 	}
 	if err != nil {
-		s.expire(seq)
+		s.expireUnlessEnded(ctx, seq, err)
 		return storagev1.ProviderInfo{}, seq, err
 	}
 	if info.DatasetID == "" {
@@ -255,6 +261,12 @@ func (s *Server) expire(seq uint64) {
 	}
 	s.published = seq
 	s.described.Store(nil)
+}
+
+func (s *Server) expireUnlessEnded(ctx context.Context, seq uint64, err error) {
+	if ctx.Err() == nil || !errors.Is(err, ctx.Err()) {
+		s.expire(seq)
+	}
 }
 
 func (s *Server) failedSince(seq uint64) bool {
