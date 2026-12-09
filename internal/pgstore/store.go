@@ -23,6 +23,7 @@ import (
 var (
 	_ storagev1.StateProvider    = (*Store)(nil)
 	_ storagev1.ArtifactProvider = (*Store)(nil)
+	_ storagev1.SecurityStore    = (*Store)(nil)
 )
 
 const (

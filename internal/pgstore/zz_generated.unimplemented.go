@@ -14,24 +14,17 @@ var unimplementedMethods = []string{
 	"AppendAHPJournal",
 	"ArchiveMemoryProposal",
 	"BeginMemoryConsolidationRun",
-	"BindPatchProposalPublicationEvidence",
 	"ClaimNextGatewayDelivery",
 	"CommitMemoryProposalApplication",
-	"CommitScanTaskIngestion",
 	"CommitSealedConnectorCompletion",
 	"CompleteMemoryConsolidationRun",
-	"CompleteScanRunCancellation",
-	"CompleteScanTaskIngestion",
 	"ConsumeSealedConnectorCompletion",
 	"ConsumeSealedConnectorConsent",
 	"CreateAHPToken",
 	"CreateAuthSession",
-	"CreateDroppedFinding",
 	"CreateGatewayDelivery",
 	"CreateMemory",
 	"CreateMemoryProposal",
-	"CreatePatchProposal",
-	"CreateScanRun",
 	"CreateSealedConnectorCompletion",
 	"CreateSealedConnectorConsent",
 	"DeleteAHPChannelStates",
@@ -51,47 +44,32 @@ var unimplementedMethods = []string{
 	"GetAHPSession",
 	"GetAHPTokenByHash",
 	"GetAuthSessionByHash",
-	"GetFinding",
-	"GetFindingCounts",
 	"GetGatewayDelivery",
 	"GetGatewayMessageBudget",
 	"GetGatewayTaskCleanupReceipt",
-	"GetLatestThreatModel",
 	"GetMemory",
 	"GetMemoryConsolidationCursor",
 	"GetMemoryConsolidationRun",
 	"GetMemoryProposal",
-	"GetReviewSlice",
-	"GetScanRun",
-	"GetScanTaskIngestion",
 	"GetSealedConnectorCompletion",
 	"GetSealedConnectorCredential",
 	"ListAHPChannels",
 	"ListAHPRecords",
 	"ListAHPSessions",
 	"ListAHPTokens",
-	"ListActiveScanRuns",
-	"ListDroppedFindings",
-	"ListFindings",
 	"ListGatewayDeliveries",
 	"ListGatewaySessionCleanupCandidates",
 	"ListGatewayTaskCleanupReceipts",
 	"ListMemories",
 	"ListMemoryConsolidationSessions",
 	"ListMemoryProposals",
-	"ListPatchProposals",
-	"ListReviewSlices",
-	"ListScanRuns",
-	"ListScanRunsPendingCancellation",
 	"ListSealedConnectorCompletions",
 	"ListSealedConnectorConsents",
 	"ListSealedConnectorCredentials",
 	"ListSealedRetiredConnectorCredentials",
 	"MaintainGatewayRecords",
-	"MarkFindingDuplicate",
 	"MarkGatewayDeliveryDelivered",
 	"MarkGatewayDeliveryTerminal",
-	"PreviewScanTaskIngestion",
 	"PutAHPClient",
 	"PutAHPRecord",
 	"PutAHPSession",
@@ -102,28 +80,17 @@ var unimplementedMethods = []string{
 	"ReleaseMemoryConsolidationRun",
 	"RenewAuthSession",
 	"ReplaceSealedConnectorCredential",
-	"RequestScanRunCancellation",
-	"ResolveFindingIfCurrent",
 	"ResolveMemoryProposalApplication",
 	"RetireSealedConnectorCredential",
 	"RetryGatewayDelivery",
 	"ReviewMemoryProposal",
 	"RevokeAHPToken",
 	"RevokeAuthSession",
-	"SaveThreatModel",
-	"SaveThreatModelIfVersion",
 	"ScheduleGatewayDeliveryRetry",
 	"SetMemoryDisabled",
 	"ShredConnectorCredential",
 	"TombstoneConnectorCustody",
-	"UpdateFindingState",
 	"UpdateMemory",
-	"UpdatePatchProposal",
-	"UpdateReviewSliceStatus",
-	"UpdateScanRun",
-	"UpsertFinding",
-	"UpsertObservedFinding",
-	"UpsertReviewSlice",
 }
 
 // AppendAHPJournal is not implemented yet.
@@ -144,12 +111,6 @@ func (s *Store) BeginMemoryConsolidationRun(context.Context, *storagev1.MemoryCo
 	return
 }
 
-// BindPatchProposalPublicationEvidence is not implemented yet.
-func (s *Store) BindPatchProposalPublicationEvidence(context.Context, *storagev1.PatchProposal) (err error) {
-	err = unimplemented("BindPatchProposalPublicationEvidence")
-	return
-}
-
 // ClaimNextGatewayDelivery is not implemented yet.
 func (s *Store) ClaimNextGatewayDelivery(context.Context, string, string, time.Time, time.Duration) (r0 *storagev1.GatewayDelivery, err error) {
 	err = unimplemented("ClaimNextGatewayDelivery")
@@ -162,12 +123,6 @@ func (s *Store) CommitMemoryProposalApplication(context.Context, storagev1.Memor
 	return
 }
 
-// CommitScanTaskIngestion is not implemented yet.
-func (s *Store) CommitScanTaskIngestion(context.Context, storagev1.ScanTaskIngestionCommit) (r0 bool, err error) {
-	err = unimplemented("CommitScanTaskIngestion")
-	return
-}
-
 // CommitSealedConnectorCompletion is not implemented yet.
 func (s *Store) CommitSealedConnectorCompletion(context.Context, storagev1.CommitSealedConnectorCompletionRequest) (r0 *storagev1.SealedConnectorCredential, err error) {
 	err = unimplemented("CommitSealedConnectorCompletion")
@@ -177,18 +132,6 @@ func (s *Store) CommitSealedConnectorCompletion(context.Context, storagev1.Commi
 // CompleteMemoryConsolidationRun is not implemented yet.
 func (s *Store) CompleteMemoryConsolidationRun(context.Context, storagev1.MemoryConsolidationCompletion) (r0 *storagev1.MemoryConsolidationRun, err error) {
 	err = unimplemented("CompleteMemoryConsolidationRun")
-	return
-}
-
-// CompleteScanRunCancellation is not implemented yet.
-func (s *Store) CompleteScanRunCancellation(context.Context, *storagev1.ScanRun) (err error) {
-	err = unimplemented("CompleteScanRunCancellation")
-	return
-}
-
-// CompleteScanTaskIngestion is not implemented yet.
-func (s *Store) CompleteScanTaskIngestion(context.Context, storagev1.ScanTaskIdentity) (err error) {
-	err = unimplemented("CompleteScanTaskIngestion")
 	return
 }
 
@@ -216,12 +159,6 @@ func (s *Store) CreateAuthSession(context.Context, storagev1.AuthSession) (err e
 	return
 }
 
-// CreateDroppedFinding is not implemented yet.
-func (s *Store) CreateDroppedFinding(context.Context, *storagev1.DroppedFinding) (err error) {
-	err = unimplemented("CreateDroppedFinding")
-	return
-}
-
 // CreateGatewayDelivery is not implemented yet.
 func (s *Store) CreateGatewayDelivery(context.Context, *storagev1.GatewayDelivery) (r0 *storagev1.GatewayDelivery, r1 bool, err error) {
 	err = unimplemented("CreateGatewayDelivery")
@@ -237,18 +174,6 @@ func (s *Store) CreateMemory(context.Context, *storagev1.Memory) (err error) {
 // CreateMemoryProposal is not implemented yet.
 func (s *Store) CreateMemoryProposal(context.Context, *storagev1.MemoryProposal) (err error) {
 	err = unimplemented("CreateMemoryProposal")
-	return
-}
-
-// CreatePatchProposal is not implemented yet.
-func (s *Store) CreatePatchProposal(context.Context, *storagev1.PatchProposal) (err error) {
-	err = unimplemented("CreatePatchProposal")
-	return
-}
-
-// CreateScanRun is not implemented yet.
-func (s *Store) CreateScanRun(context.Context, *storagev1.ScanRun) (err error) {
-	err = unimplemented("CreateScanRun")
 	return
 }
 
@@ -366,18 +291,6 @@ func (s *Store) GetAuthSessionByHash(context.Context, string) (r0 storagev1.Auth
 	return
 }
 
-// GetFinding is not implemented yet.
-func (s *Store) GetFinding(context.Context, string, string) (r0 *storagev1.Finding, err error) {
-	err = unimplemented("GetFinding")
-	return
-}
-
-// GetFindingCounts is not implemented yet.
-func (s *Store) GetFindingCounts(context.Context, string, string) (r0 storagev1.FindingCounts, err error) {
-	err = unimplemented("GetFindingCounts")
-	return
-}
-
 // GetGatewayDelivery is not implemented yet.
 func (s *Store) GetGatewayDelivery(context.Context, string, string) (r0 *storagev1.GatewayDelivery, err error) {
 	err = unimplemented("GetGatewayDelivery")
@@ -393,12 +306,6 @@ func (s *Store) GetGatewayMessageBudget(context.Context, storagev1.GatewayMessag
 // GetGatewayTaskCleanupReceipt is not implemented yet.
 func (s *Store) GetGatewayTaskCleanupReceipt(context.Context, string, string, string) (r0 *storagev1.GatewayTaskCleanupReceipt, err error) {
 	err = unimplemented("GetGatewayTaskCleanupReceipt")
-	return
-}
-
-// GetLatestThreatModel is not implemented yet.
-func (s *Store) GetLatestThreatModel(context.Context, string, string) (r0 *storagev1.ThreatModel, err error) {
-	err = unimplemented("GetLatestThreatModel")
 	return
 }
 
@@ -423,24 +330,6 @@ func (s *Store) GetMemoryConsolidationRun(context.Context, string, string) (r0 *
 // GetMemoryProposal is not implemented yet.
 func (s *Store) GetMemoryProposal(context.Context, string, string) (r0 *storagev1.MemoryProposal, err error) {
 	err = unimplemented("GetMemoryProposal")
-	return
-}
-
-// GetReviewSlice is not implemented yet.
-func (s *Store) GetReviewSlice(context.Context, string, string, string) (r0 *storagev1.ReviewSlice, err error) {
-	err = unimplemented("GetReviewSlice")
-	return
-}
-
-// GetScanRun is not implemented yet.
-func (s *Store) GetScanRun(context.Context, string, string) (r0 *storagev1.ScanRun, err error) {
-	err = unimplemented("GetScanRun")
-	return
-}
-
-// GetScanTaskIngestion is not implemented yet.
-func (s *Store) GetScanTaskIngestion(context.Context, storagev1.ScanTaskIdentity) (r0 *storagev1.ScanTaskIngestion, err error) {
-	err = unimplemented("GetScanTaskIngestion")
 	return
 }
 
@@ -480,24 +369,6 @@ func (s *Store) ListAHPTokens(context.Context, string) (r0 []storagev1.AHPToken,
 	return
 }
 
-// ListActiveScanRuns is not implemented yet.
-func (s *Store) ListActiveScanRuns(context.Context, string, string) (r0 []storagev1.ScanRun, err error) {
-	err = unimplemented("ListActiveScanRuns")
-	return
-}
-
-// ListDroppedFindings is not implemented yet.
-func (s *Store) ListDroppedFindings(context.Context, storagev1.DroppedFindingFilter) (r0 []storagev1.DroppedFinding, r1 string, err error) {
-	err = unimplemented("ListDroppedFindings")
-	return
-}
-
-// ListFindings is not implemented yet.
-func (s *Store) ListFindings(context.Context, storagev1.FindingFilter) (r0 []storagev1.Finding, r1 string, err error) {
-	err = unimplemented("ListFindings")
-	return
-}
-
 // ListGatewayDeliveries is not implemented yet.
 func (s *Store) ListGatewayDeliveries(context.Context, storagev1.GatewayDeliveryFilter) (r0 []storagev1.GatewayDelivery, err error) {
 	err = unimplemented("ListGatewayDeliveries")
@@ -534,30 +405,6 @@ func (s *Store) ListMemoryProposals(context.Context, storagev1.MemoryProposalFil
 	return
 }
 
-// ListPatchProposals is not implemented yet.
-func (s *Store) ListPatchProposals(context.Context, string, string) (r0 []storagev1.PatchProposal, err error) {
-	err = unimplemented("ListPatchProposals")
-	return
-}
-
-// ListReviewSlices is not implemented yet.
-func (s *Store) ListReviewSlices(context.Context, storagev1.ReviewSliceFilter) (r0 []storagev1.ReviewSlice, r1 string, err error) {
-	err = unimplemented("ListReviewSlices")
-	return
-}
-
-// ListScanRuns is not implemented yet.
-func (s *Store) ListScanRuns(context.Context, string, string, int, string) (r0 []storagev1.ScanRun, r1 string, err error) {
-	err = unimplemented("ListScanRuns")
-	return
-}
-
-// ListScanRunsPendingCancellation is not implemented yet.
-func (s *Store) ListScanRunsPendingCancellation(context.Context, string, string) (r0 []storagev1.ScanRun, err error) {
-	err = unimplemented("ListScanRunsPendingCancellation")
-	return
-}
-
 // ListSealedConnectorCompletions is not implemented yet.
 func (s *Store) ListSealedConnectorCompletions(context.Context, string, int) (r0 *storagev1.SealedConnectorCompletionPage, err error) {
 	err = unimplemented("ListSealedConnectorCompletions")
@@ -588,12 +435,6 @@ func (s *Store) MaintainGatewayRecords(context.Context, string, time.Time, time.
 	return
 }
 
-// MarkFindingDuplicate is not implemented yet.
-func (s *Store) MarkFindingDuplicate(context.Context, string, string, string) (err error) {
-	err = unimplemented("MarkFindingDuplicate")
-	return
-}
-
 // MarkGatewayDeliveryDelivered is not implemented yet.
 func (s *Store) MarkGatewayDeliveryDelivered(context.Context, string, string, string, string, time.Time) (err error) {
 	err = unimplemented("MarkGatewayDeliveryDelivered")
@@ -603,12 +444,6 @@ func (s *Store) MarkGatewayDeliveryDelivered(context.Context, string, string, st
 // MarkGatewayDeliveryTerminal is not implemented yet.
 func (s *Store) MarkGatewayDeliveryTerminal(context.Context, string, string, string, storagev1.GatewayDeliveryState, string, time.Time) (err error) {
 	err = unimplemented("MarkGatewayDeliveryTerminal")
-	return
-}
-
-// PreviewScanTaskIngestion is not implemented yet.
-func (s *Store) PreviewScanTaskIngestion(context.Context, storagev1.ScanIngestionPreview) (r0 []storagev1.ScanIngestionReadResult, err error) {
-	err = unimplemented("PreviewScanTaskIngestion")
 	return
 }
 
@@ -672,18 +507,6 @@ func (s *Store) ReplaceSealedConnectorCredential(context.Context, storagev1.Repl
 	return
 }
 
-// RequestScanRunCancellation is not implemented yet.
-func (s *Store) RequestScanRunCancellation(context.Context, *storagev1.ScanRun, string) (err error) {
-	err = unimplemented("RequestScanRunCancellation")
-	return
-}
-
-// ResolveFindingIfCurrent is not implemented yet.
-func (s *Store) ResolveFindingIfCurrent(context.Context, string, string, string, int) (r0 bool, err error) {
-	err = unimplemented("ResolveFindingIfCurrent")
-	return
-}
-
 // ResolveMemoryProposalApplication is not implemented yet.
 func (s *Store) ResolveMemoryProposalApplication(context.Context, string, string) (r0 storagev1.MemoryProposalApplyTarget, err error) {
 	err = unimplemented("ResolveMemoryProposalApplication")
@@ -720,18 +543,6 @@ func (s *Store) RevokeAuthSession(context.Context, string, time.Time) (err error
 	return
 }
 
-// SaveThreatModel is not implemented yet.
-func (s *Store) SaveThreatModel(context.Context, *storagev1.ThreatModel) (err error) {
-	err = unimplemented("SaveThreatModel")
-	return
-}
-
-// SaveThreatModelIfVersion is not implemented yet.
-func (s *Store) SaveThreatModelIfVersion(context.Context, *storagev1.ThreatModel, int64) (err error) {
-	err = unimplemented("SaveThreatModelIfVersion")
-	return
-}
-
 // ScheduleGatewayDeliveryRetry is not implemented yet.
 func (s *Store) ScheduleGatewayDeliveryRetry(context.Context, string, string, string, string, time.Time) (err error) {
 	err = unimplemented("ScheduleGatewayDeliveryRetry")
@@ -756,50 +567,8 @@ func (s *Store) TombstoneConnectorCustody(context.Context, string) (err error) {
 	return
 }
 
-// UpdateFindingState is not implemented yet.
-func (s *Store) UpdateFindingState(context.Context, string, string, string) (err error) {
-	err = unimplemented("UpdateFindingState")
-	return
-}
-
 // UpdateMemory is not implemented yet.
 func (s *Store) UpdateMemory(context.Context, *storagev1.Memory) (err error) {
 	err = unimplemented("UpdateMemory")
-	return
-}
-
-// UpdatePatchProposal is not implemented yet.
-func (s *Store) UpdatePatchProposal(context.Context, *storagev1.PatchProposal) (err error) {
-	err = unimplemented("UpdatePatchProposal")
-	return
-}
-
-// UpdateReviewSliceStatus is not implemented yet.
-func (s *Store) UpdateReviewSliceStatus(context.Context, string, string, string, string, string) (err error) {
-	err = unimplemented("UpdateReviewSliceStatus")
-	return
-}
-
-// UpdateScanRun is not implemented yet.
-func (s *Store) UpdateScanRun(context.Context, *storagev1.ScanRun) (err error) {
-	err = unimplemented("UpdateScanRun")
-	return
-}
-
-// UpsertFinding is not implemented yet.
-func (s *Store) UpsertFinding(context.Context, *storagev1.Finding) (err error) {
-	err = unimplemented("UpsertFinding")
-	return
-}
-
-// UpsertObservedFinding is not implemented yet.
-func (s *Store) UpsertObservedFinding(context.Context, *storagev1.Finding) (err error) {
-	err = unimplemented("UpsertObservedFinding")
-	return
-}
-
-// UpsertReviewSlice is not implemented yet.
-func (s *Store) UpsertReviewSlice(context.Context, *storagev1.ReviewSlice) (err error) {
-	err = unimplemented("UpsertReviewSlice")
 	return
 }
