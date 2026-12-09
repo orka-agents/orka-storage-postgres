@@ -13,8 +13,7 @@ import (
 
 // The wire server declares in Describe every wired family the Store
 // implements in full, and withholds each family with a method it has not
-// ported yet: so far the Gateway delivery and cleanup families and the
-// security scan, finding and scan ingestion families.
+// ported yet: so far only the Gateway delivery and cleanup families.
 func TestDescribeDeclaresTheImplementedFamilies(t *testing.T) {
 	store := newDataset(t)
 	conn := wiretest.Dial(t, wire.ServerConfig{State: store, Artifacts: store})
@@ -28,7 +27,6 @@ func TestDescribeDeclaresTheImplementedFamilies(t *testing.T) {
 	require.Equal(t, []string{
 		"GatewayDeliveryStore", "GatewaySessionCleanupCandidateStore",
 		"GatewayTaskCleanupReceiptMaintenanceStore", "GatewayTaskCleanupReceiptStore",
-		"ScanIngestionStore", "SecurityFindingStore", "SecurityScanStore",
 	}, withheld, "declared: %v", server.Families)
 	require.Contains(t, server.Families, "GatewayEventStore")
 	require.Contains(t, server.Families, "OutboxPersistenceStore")
