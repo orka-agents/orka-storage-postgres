@@ -335,6 +335,12 @@ func TestTokenReviewWithoutADecisionIsUnavailable(t *testing.T) {
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"apiVersion":"v1","kind":"Status","status":{"authenticated":true}}`))
 		}},
+		"no status": {answer: func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = fmt.Fprintf(w, `{"apiVersion":%q,"kind":%q}`, tokenReviewAPIVersion, tokenReviewKind)
+		}},
+		"a null status": {answer: func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = fmt.Fprintf(w, `{"apiVersion":%q,"kind":%q,"status":null}`, tokenReviewAPIVersion, tokenReviewKind)
+		}},
 		"an oversized answer": {answer: func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusCreated)
 			_, _ = fmt.Fprintf(w, `{"apiVersion":%q,"kind":%q,"status":{"authenticated":true},"padding":"%s"}`,
@@ -517,6 +523,49 @@ func TestTokenReviewCollapsesConcurrentCalls(t *testing.T) {
 	require.Len(t, test.api.recorded(), 1, "the calls shared one review")
 	performed, _, _ := test.counts()
 	require.Equal(t, uint64(1), performed)
+}
+
+func TestTokenReviewBoundsReviewsInFlight(t *testing.T) {
+	test := newReviewerTest(t)
+	test.reviewer.timeout = time.Minute
+	test.reviewer.useRootCAs(certPool(t, test.api.server.Certificate()))
+	test.reviewer.maxPending = 2
+	release := make(chan struct{})
+	test.api.mu.Lock()
+	test.api.hold = release
+	test.api.mu.Unlock()
+
+	tokens := make([]string, 3)
+	for i := range tokens {
+		tokens[i] = serviceAccountToken(test.clock.Now().Add(time.Hour + time.Duration(i)*time.Minute))
+		test.api.accept(tokens[i], identity{username: controllerUser, audiences: []string{testAudience}})
+	}
+	results := make(chan error, 3)
+	for _, token := range tokens[:2] {
+		go func() { results <- test.call(context.Background(), token) }()
+	}
+	require.Eventually(t, func() bool {
+		test.reviewer.mu.Lock()
+		defer test.reviewer.mu.Unlock()
+		return len(test.reviewer.pending) == 2
+	}, 5*time.Second, 5*time.Millisecond)
+
+	err := test.call(context.Background(), tokens[2])
+	require.ErrorIs(t, err, storagev1.ErrUnavailable, "a token beyond the bound is refused before it is reviewed")
+	go func() { results <- test.call(context.Background(), tokens[0]) }()
+	require.Eventually(t, func() bool {
+		test.reviewer.mu.Lock()
+		defer test.reviewer.mu.Unlock()
+		review := test.reviewer.pending[sha256.Sum256([]byte(tokens[0]))]
+		return review != nil && review.joined == 2
+	}, 5*time.Second, 5*time.Millisecond, "a call joins a review already in flight")
+
+	close(release)
+	for range 3 {
+		require.NoError(t, <-results)
+	}
+	require.Len(t, test.api.recorded(), 2, "the refused token was never sent for review")
+	require.NoError(t, test.call(context.Background(), tokens[2]), "the bound frees once reviews finish")
 }
 
 func TestTokenReviewRereadsTheAdapterToken(t *testing.T) {

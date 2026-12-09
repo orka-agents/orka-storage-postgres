@@ -164,6 +164,39 @@ var overlayMethods = []string{
 	"SavePlan",
 	"SavePromptResultReceipt",
 	"SaveResult",
+	"CommitScanTaskIngestion",
+	"PreviewScanTaskIngestion",
+	"BindPatchProposalPublicationEvidence",
+	"CreateDroppedFinding",
+	"CreatePatchProposal",
+	"GetFinding",
+	"GetFindingCounts",
+	"ListDroppedFindings",
+	"ListFindings",
+	"ListPatchProposals",
+	"MarkFindingDuplicate",
+	"ResolveFindingIfCurrent",
+	"UpdateFindingState",
+	"UpdatePatchProposal",
+	"UpsertFinding",
+	"UpsertObservedFinding",
+	"CompleteScanRunCancellation",
+	"CompleteScanTaskIngestion",
+	"CreateScanRun",
+	"GetLatestThreatModel",
+	"GetReviewSlice",
+	"GetScanRun",
+	"GetScanTaskIngestion",
+	"ListActiveScanRuns",
+	"ListReviewSlices",
+	"ListScanRuns",
+	"ListScanRunsPendingCancellation",
+	"RequestScanRunCancellation",
+	"SaveThreatModel",
+	"SaveThreatModelIfVersion",
+	"UpdateReviewSliceStatus",
+	"UpdateScanRun",
+	"UpsertReviewSlice",
 	"AcquireChatTurn",
 	"AcquireLock",
 	"ActivateSessionTurnProjection",
@@ -788,6 +821,138 @@ func (overlay stateOverlay) SavePromptResultReceipt(ctx context.Context, receipt
 
 func (overlay stateOverlay) SaveResult(ctx context.Context, namespace string, taskName string, data []byte) error {
 	return overlay.client.SaveResult(ctx, namespace, taskName, data)
+}
+
+func (overlay stateOverlay) CommitScanTaskIngestion(ctx context.Context, commit storagev1.ScanTaskIngestionCommit) (bool, error) {
+	return overlay.client.CommitScanTaskIngestion(ctx, commit)
+}
+
+func (overlay stateOverlay) PreviewScanTaskIngestion(ctx context.Context, preview storagev1.ScanIngestionPreview) ([]storagev1.ScanIngestionReadResult, error) {
+	return overlay.client.PreviewScanTaskIngestion(ctx, preview)
+}
+
+func (overlay stateOverlay) BindPatchProposalPublicationEvidence(ctx context.Context, proposal *storagev1.PatchProposal) error {
+	return overlay.client.BindPatchProposalPublicationEvidence(ctx, proposal)
+}
+
+func (overlay stateOverlay) CreateDroppedFinding(ctx context.Context, dropped *storagev1.DroppedFinding) error {
+	return overlay.client.CreateDroppedFinding(ctx, dropped)
+}
+
+func (overlay stateOverlay) CreatePatchProposal(ctx context.Context, proposal *storagev1.PatchProposal) error {
+	return overlay.client.CreatePatchProposal(ctx, proposal)
+}
+
+func (overlay stateOverlay) GetFinding(ctx context.Context, namespace string, id string) (*storagev1.Finding, error) {
+	return overlay.client.GetFinding(ctx, namespace, id)
+}
+
+func (overlay stateOverlay) GetFindingCounts(ctx context.Context, namespace string, repositoryScan string) (storagev1.FindingCounts, error) {
+	return overlay.client.GetFindingCounts(ctx, namespace, repositoryScan)
+}
+
+func (overlay stateOverlay) ListDroppedFindings(ctx context.Context, filter storagev1.DroppedFindingFilter) ([]storagev1.DroppedFinding, string, error) {
+	return overlay.client.ListDroppedFindings(ctx, filter)
+}
+
+func (overlay stateOverlay) ListFindings(ctx context.Context, filter storagev1.FindingFilter) ([]storagev1.Finding, string, error) {
+	return overlay.client.ListFindings(ctx, filter)
+}
+
+func (overlay stateOverlay) ListPatchProposals(ctx context.Context, namespace string, findingID string) ([]storagev1.PatchProposal, error) {
+	return overlay.client.ListPatchProposals(ctx, namespace, findingID)
+}
+
+func (overlay stateOverlay) MarkFindingDuplicate(ctx context.Context, namespace string, id string, canonicalID string) error {
+	return overlay.client.MarkFindingDuplicate(ctx, namespace, id, canonicalID)
+}
+
+func (overlay stateOverlay) ResolveFindingIfCurrent(ctx context.Context, namespace string, id string, scanRunID string, prNumber int) (bool, error) {
+	return overlay.client.ResolveFindingIfCurrent(ctx, namespace, id, scanRunID, prNumber)
+}
+
+func (overlay stateOverlay) UpdateFindingState(ctx context.Context, namespace string, id string, state string) error {
+	return overlay.client.UpdateFindingState(ctx, namespace, id, state)
+}
+
+func (overlay stateOverlay) UpdatePatchProposal(ctx context.Context, proposal *storagev1.PatchProposal) error {
+	return overlay.client.UpdatePatchProposal(ctx, proposal)
+}
+
+func (overlay stateOverlay) UpsertFinding(ctx context.Context, finding *storagev1.Finding) error {
+	return overlay.client.UpsertFinding(ctx, finding)
+}
+
+func (overlay stateOverlay) UpsertObservedFinding(ctx context.Context, finding *storagev1.Finding) error {
+	return overlay.client.UpsertObservedFinding(ctx, finding)
+}
+
+func (overlay stateOverlay) CompleteScanRunCancellation(ctx context.Context, run *storagev1.ScanRun) error {
+	return overlay.client.CompleteScanRunCancellation(ctx, run)
+}
+
+func (overlay stateOverlay) CompleteScanTaskIngestion(ctx context.Context, task storagev1.ScanTaskIdentity) error {
+	return overlay.client.CompleteScanTaskIngestion(ctx, task)
+}
+
+func (overlay stateOverlay) CreateScanRun(ctx context.Context, run *storagev1.ScanRun) error {
+	return overlay.client.CreateScanRun(ctx, run)
+}
+
+func (overlay stateOverlay) GetLatestThreatModel(ctx context.Context, namespace string, repositoryScan string) (*storagev1.ThreatModel, error) {
+	return overlay.client.GetLatestThreatModel(ctx, namespace, repositoryScan)
+}
+
+func (overlay stateOverlay) GetReviewSlice(ctx context.Context, namespace string, repositoryScan string, id string) (*storagev1.ReviewSlice, error) {
+	return overlay.client.GetReviewSlice(ctx, namespace, repositoryScan, id)
+}
+
+func (overlay stateOverlay) GetScanRun(ctx context.Context, namespace string, id string) (*storagev1.ScanRun, error) {
+	return overlay.client.GetScanRun(ctx, namespace, id)
+}
+
+func (overlay stateOverlay) GetScanTaskIngestion(ctx context.Context, task storagev1.ScanTaskIdentity) (*storagev1.ScanTaskIngestion, error) {
+	return overlay.client.GetScanTaskIngestion(ctx, task)
+}
+
+func (overlay stateOverlay) ListActiveScanRuns(ctx context.Context, namespace string, repositoryScan string) ([]storagev1.ScanRun, error) {
+	return overlay.client.ListActiveScanRuns(ctx, namespace, repositoryScan)
+}
+
+func (overlay stateOverlay) ListReviewSlices(ctx context.Context, filter storagev1.ReviewSliceFilter) ([]storagev1.ReviewSlice, string, error) {
+	return overlay.client.ListReviewSlices(ctx, filter)
+}
+
+func (overlay stateOverlay) ListScanRuns(ctx context.Context, namespace string, repositoryScan string, limit int, cursor string) ([]storagev1.ScanRun, string, error) {
+	return overlay.client.ListScanRuns(ctx, namespace, repositoryScan, limit, cursor)
+}
+
+func (overlay stateOverlay) ListScanRunsPendingCancellation(ctx context.Context, namespace string, repositoryScan string) ([]storagev1.ScanRun, error) {
+	return overlay.client.ListScanRunsPendingCancellation(ctx, namespace, repositoryScan)
+}
+
+func (overlay stateOverlay) RequestScanRunCancellation(ctx context.Context, run *storagev1.ScanRun, reason string) error {
+	return overlay.client.RequestScanRunCancellation(ctx, run, reason)
+}
+
+func (overlay stateOverlay) SaveThreatModel(ctx context.Context, model *storagev1.ThreatModel) error {
+	return overlay.client.SaveThreatModel(ctx, model)
+}
+
+func (overlay stateOverlay) SaveThreatModelIfVersion(ctx context.Context, model *storagev1.ThreatModel, expectedVersion int64) error {
+	return overlay.client.SaveThreatModelIfVersion(ctx, model, expectedVersion)
+}
+
+func (overlay stateOverlay) UpdateReviewSliceStatus(ctx context.Context, namespace string, repositoryScan string, id string, lastScanRunID string, status string) error {
+	return overlay.client.UpdateReviewSliceStatus(ctx, namespace, repositoryScan, id, lastScanRunID, status)
+}
+
+func (overlay stateOverlay) UpdateScanRun(ctx context.Context, run *storagev1.ScanRun) error {
+	return overlay.client.UpdateScanRun(ctx, run)
+}
+
+func (overlay stateOverlay) UpsertReviewSlice(ctx context.Context, slice *storagev1.ReviewSlice) error {
+	return overlay.client.UpsertReviewSlice(ctx, slice)
 }
 
 func (overlay stateOverlay) AcquireChatTurn(ctx context.Context, request storagev1.AcquireChatTurnRequest) (bool, error) {
