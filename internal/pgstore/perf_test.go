@@ -50,6 +50,8 @@ package pgstore_test
 //	ORKA_PERF_CLEANUP             0 leaves out the Job revocation and the deletion of the Task's data that
 //	                              end each concurrent lifecycle (default 1)
 //	ORKA_PERF_READERS             goroutines of TestPerfMixed that repeat dashboard reads (default 4)
+//	ORKA_PERF_READ_EVERY          how often each reader starts a read; 0, the default, starts one as the last
+//	                              ends, so a provider that reads faster is also asked for more
 //	ORKA_PERF_IDLE                how long they read before the Tasks start, for the idle latency; 0 skips
 //	                              it (default 5s)
 //	ORKA_PERF_EMPTY               1 runs TestPerfConcurrentTasks on an empty dataset
@@ -135,6 +137,7 @@ type perfConfig struct {
 	fenceReads     float64
 	cleanup        bool
 	readers        int
+	readEvery      time.Duration
 	idle           time.Duration
 	empty          bool
 	explainSQL     string
@@ -173,6 +176,7 @@ func perfLoadConfig(t *testing.T) perfConfig {
 		fenceReads:     perfEnvFloat(t, "ORKA_PERF_FENCE_READS", 1),
 		cleanup:        os.Getenv("ORKA_PERF_CLEANUP") != "0",
 		readers:        perfEnvInt(t, "ORKA_PERF_READERS", 4),
+		readEvery:      perfEnvDuration(t, "ORKA_PERF_READ_EVERY", 0),
 		idle:           perfEnvDuration(t, "ORKA_PERF_IDLE", 5*time.Second),
 		empty:          os.Getenv("ORKA_PERF_EMPTY") == "1",
 		explainSQL:     strings.TrimSpace(os.Getenv("ORKA_PERF_EXPLAIN_SQL")),
@@ -3121,6 +3125,9 @@ func (s *perfWaitSampler) report() string {
 type perfReaders struct {
 	reads []perfRead
 	n     int
+	// every is how often a reader starts a read, 0 for as soon as the last
+	// one ends.
+	every time.Duration
 }
 
 // warm makes every read warmup times on each connection of pool, the main
@@ -3166,7 +3173,8 @@ func (r *perfReaders) warm(t *testing.T, pool *pgxpool.Pool, warmup int) {
 
 // run has every reader repeat the reads in turn until the time, each from a
 // read of its own so they do not move in step, and returns what they
-// recorded.
+// recorded. A paced reader whose read outlasts the pace starts the next at
+// once and does not make up for those it missed.
 func (r *perfReaders) run(ctx context.Context, until time.Time) *perfRecorder {
 	var (
 		mu     sync.Mutex
@@ -3178,7 +3186,19 @@ func (r *perfReaders) run(ctx context.Context, until time.Time) *perfRecorder {
 			rec := perfNewRecorder()
 			rec.window = until
 			first := reader * len(r.reads) / r.n
+			next := time.Now().Add(r.every * time.Duration(reader) / time.Duration(r.n))
 			for i := first; ctx.Err() == nil && time.Now().Before(until); i++ {
+				if r.every > 0 {
+					time.Sleep(time.Until(next))
+					next = next.Add(r.every)
+					now := time.Now()
+					if !now.Before(until) {
+						break
+					}
+					if next.Before(now) {
+						next = now
+					}
+				}
 				read := r.reads[i%len(r.reads)]
 				_ = rec.time(perfReadCall, read.name, func() error {
 					callCtx, cancel := context.WithTimeout(ctx, perfCallTimeout)
@@ -3352,7 +3372,7 @@ func perfRunLevel(
 	ctx := t.Context()
 	// The readers read for the idle window before any Task starts, once
 	// every connection has made each read.
-	readers := &perfReaders{n: readerCount}
+	readers := &perfReaders{n: readerCount, every: cfg.readEvery}
 	idleReads, loadReads := perfNewRecorder(), perfNewRecorder()
 	if readerCount > 0 {
 		readers.reads = perfLoadReads(t, cfg, d, store)
