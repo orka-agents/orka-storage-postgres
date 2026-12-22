@@ -260,7 +260,9 @@ type DroppedFindingFilter struct {
 	Cursor         string
 }
 
-type SecurityScanStore interface {
+type SecurityStore interface {
+	ScanIngestionStore
+
 	GetScanTaskIngestion(ctx context.Context, task ScanTaskIdentity) (*ScanTaskIngestion, error)
 	CompleteScanTaskIngestion(ctx context.Context, task ScanTaskIdentity) error
 
@@ -281,9 +283,7 @@ type SecurityScanStore interface {
 	GetLatestThreatModel(ctx context.Context, namespace, repositoryScan string) (*ThreatModel, error)
 	SaveThreatModel(ctx context.Context, model *ThreatModel) error
 	SaveThreatModelIfVersion(ctx context.Context, model *ThreatModel, expectedVersion int64) error
-}
 
-type SecurityFindingStore interface {
 	UpsertFinding(ctx context.Context, finding *Finding) error
 	UpsertObservedFinding(ctx context.Context, finding *Finding) error
 	GetFinding(ctx context.Context, namespace, id string) (*Finding, error)
@@ -300,10 +300,4 @@ type SecurityFindingStore interface {
 
 	CreateDroppedFinding(ctx context.Context, dropped *DroppedFinding) error
 	ListDroppedFindings(ctx context.Context, filter DroppedFindingFilter) ([]DroppedFinding, string, error)
-}
-
-type SecurityStore interface {
-	ScanIngestionStore
-	SecurityScanStore
-	SecurityFindingStore
 }

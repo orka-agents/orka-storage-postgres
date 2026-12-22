@@ -61,7 +61,10 @@ func (m *method) mayOmitDataset() bool {
 }
 
 func methodByFullName(fullName string) *method {
-	return methodsByFullName[fullName]
+	if m := methodsByFullName[fullName]; m != nil {
+		return m
+	}
+	return teammateMethodsByFullName[fullName]
 }
 
 type ServerInfo struct {
