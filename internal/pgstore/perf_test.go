@@ -29,7 +29,8 @@ package pgstore_test
 //	ORKA_PERF_LABEL               the run's name in its PERFCSV rows, such as before or after (default run)
 //	ORKA_PERF_SCALE               dataset size; 1 is 2,000 Tasks and 50,000 findings (default 1)
 //	ORKA_PERF_KEEP                1 keeps the seeded schema, perf_seed_s<scale>, and reuses it
-//	ORKA_PERF_SCHEMA              the seeded schema's name instead; must start with perf_
+//	ORKA_PERF_SCHEMA              the seeded schema's name instead; must start with perf_, and if it
+//	                              exists it must be one this harness seeded
 //	ORKA_PERF_SEED_WORKERS        goroutines that seed (default 8)
 //	ORKA_PERF_SEED_PER_NAMESPACE  of them, how many seed Tasks of one namespace at once (default 2)
 //	ORKA_PERF_SEED_SYNC           1 makes the seed wait for each commit's flush, as serving pools do
@@ -232,8 +233,8 @@ func perfEnvFloat(t *testing.T, name string, def float64) float64 {
 		return def
 	}
 	f, err := strconv.ParseFloat(raw, 64)
-	if err != nil {
-		t.Fatalf("%s %q is not a number", name, raw)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+		t.Fatalf("%s %q is not a finite number", name, raw)
 	}
 	return f
 }
@@ -443,6 +444,21 @@ func perfDropSchema(t *testing.T, dsn, schema string) {
 	}
 }
 
+// perfMarkSchema records meta in schema's comment. The harness marks a
+// schema as its own before it seeds it, and drops an existing schema only
+// when its comment carries that mark.
+func perfMarkSchema(t *testing.T, dsn, schema string, meta perfSeedMeta) {
+	t.Helper()
+	encoded, err := json.Marshal(meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pgtest.Conn(t, dsn).Exec(t.Context(), `COMMENT ON SCHEMA `+pgx.Identifier{schema}.Sanitize()+` IS `+
+		perfQuote(string(encoded))); err != nil {
+		t.Fatalf("mark schema %s: %v", schema, err)
+	}
+}
+
 // perfReadMeta returns whether schema exists and what its comment records.
 func perfReadMeta(t *testing.T, conn *pgx.Conn, schema string) (bool, perfSeedMeta) {
 	t.Helper()
@@ -513,6 +529,10 @@ func perfSeededDataset(t *testing.T, cfg perfConfig) *perfDataset {
 	}()
 	exists, meta := perfReadMeta(t, admin, schema)
 	reusable := exists && meta.Complete && meta.Version == perfSeedVersion && meta.Scale == cfg.scale && meta.Sizes == sizes
+	if exists && meta.Version == 0 {
+		t.Fatalf("schema %s exists and no comment marks it as this harness's: drop it yourself, or name another"+
+			" with ORKA_PERF_SCHEMA", schema)
+	}
 	if exists && !reusable {
 		t.Logf("schema %s holds no complete seed of scale %g at harness version %d: seeding it again", schema, cfg.scale, perfSeedVersion)
 		perfDropSchema(t, dsn, schema)
@@ -1455,6 +1475,7 @@ func perfParallel(workers, perQueue int, queues [][]int, fn func(rec *perfRecord
 func perfSeed(t *testing.T, d *perfDataset, cfg perfConfig) perfSeedMeta {
 	t.Helper()
 	sizes, mix := d.sizes, perfSeedLifecycle.mix
+	perfMarkSchema(t, d.dsn, d.schema, perfSeedMeta{Version: perfSeedVersion, Scale: cfg.scale, Sizes: sizes})
 	started := time.Now()
 	base := started.UTC().Add(-perfSeedWindow).Truncate(time.Second)
 	// Seeding uses a pool of its own, so the measured pool starts unused. Its
@@ -1528,14 +1549,7 @@ func perfSeed(t *testing.T, d *perfDataset, cfg perfConfig) perfSeedMeta {
 		Lifecycle: fmt.Sprintf("%d writes: %d events, %d messages, %d usage observations", mix.writes(), mix.events(),
 			mix.messages(), mix.usage()),
 	}
-	encoded, err := json.Marshal(meta)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pgtest.Conn(t, d.dsn).Exec(ctx, `COMMENT ON SCHEMA `+pgx.Identifier{d.schema}.Sanitize()+` IS `+
-		perfQuote(string(encoded))); err != nil {
-		t.Fatalf("mark schema %s seeded: %v", d.schema, err)
-	}
+	perfMarkSchema(t, d.dsn, d.schema, meta)
 	t.Logf("seeded schema %s at scale %g in %s: %d workers, %d a namespace, commits flushed %t (each Task lifecycle: %s)\n%s\n"+
 		"seed write latency:\n%s\nserialization failures and deadlocks while seeding:\n%s",
 		d.schema, cfg.scale, meta.SeedTime, cfg.seedWorkers, cfg.seedPerNS, cfg.seedSync, meta.Lifecycle,
@@ -2465,7 +2479,7 @@ func perfDeepReads[C any](
 	t *testing.T, cfg perfConfig, details perfReadDetails, name string, limit int, page perfPager[C],
 ) []perfRead {
 	t.Helper()
-	target := max(1, (cfg.deepRows+limit-1)/limit)
+	target := cfg.deepRows/limit + 1
 	var cursor, deep C
 	pages, before, skipped := 1, 0, 0
 	for number := 1; ; number++ {
