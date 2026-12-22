@@ -307,7 +307,7 @@ func retainedGatewayEvent(
 func (s *Store) AdmitGatewayEvent(
 	ctx context.Context, admission storagev1.GatewayEventAdmission,
 ) (*storagev1.GatewayEvent, bool, error) {
-	result, err := writeOperation(ctx, s, "AdmitGatewayEvent", nil,
+	result, err := writeOperationLocking(ctx, s, "AdmitGatewayEvent", gatewayWriteLock,
 		func(ctx context.Context, tx pgx.Tx, now time.Time) (resultPair[*storagev1.GatewayEvent, bool], error) {
 			event, created, err := admitGatewayEvent(ctx, tx, admission, now)
 			return resultPair[*storagev1.GatewayEvent, bool]{First: event, Second: created}, err

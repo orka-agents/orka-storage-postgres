@@ -322,7 +322,7 @@ func (s *Store) LoadTranscriptThrough(
 		if err != nil {
 			return fmt.Errorf("read message %q of session %s/%s: %w", throughMessageID, namespace, name, err)
 		}
-		messages, err = loadTranscript(ctx, tx, namespace, name, throughOrder, maxMessages)
+		messages, err = loadConversation(ctx, tx, namespace, name, throughOrder, maxMessages)
 		return err
 	})
 	return messages, err

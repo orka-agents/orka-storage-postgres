@@ -199,7 +199,7 @@ func (s *Store) FreezeGatewayEventTaskRuntimeAllowedTools(
 func (s *Store) MarkGatewayEventTaskCreated(
 	ctx context.Context, namespace, id, taskName, taskUID, owner string, now time.Time,
 ) error {
-	_, err := writeOperation(ctx, s, "MarkGatewayEventTaskCreated", nil,
+	_, err := writeOperationLocking(ctx, s, "MarkGatewayEventTaskCreated", gatewayWriteLock,
 		func(ctx context.Context, tx pgx.Tx, dbNow time.Time) (noResult, error) {
 			if strings.TrimSpace(taskName) == "" || strings.TrimSpace(taskUID) == "" || strings.TrimSpace(owner) == "" {
 				return noResult{}, storagev1.ValidationErrorf("taskName, taskUID, and owner are required")
@@ -343,7 +343,7 @@ func (s *Store) DeferGatewayEventProjection(ctx context.Context, namespace, id s
 // ExpireGatewayEvent implements storagev1.GatewayEventStore. A zero now is
 // the database clock.
 func (s *Store) ExpireGatewayEvent(ctx context.Context, namespace, id, owner, reason string, now time.Time) error {
-	_, err := writeOperation(ctx, s, "ExpireGatewayEvent", nil,
+	_, err := writeOperationLocking(ctx, s, "ExpireGatewayEvent", gatewayWriteLock,
 		func(ctx context.Context, tx pgx.Tx, dbNow time.Time) (noResult, error) {
 			event, err := readGatewayEvent(ctx, tx, namespace, id)
 			if err != nil {
@@ -416,7 +416,7 @@ func expireGatewayEvent(
 func (s *Store) ExpireGatewayEventWithDelivery(
 	ctx context.Context, projection storagev1.GatewayExpiryProjection,
 ) (*storagev1.GatewayDelivery, bool, error) {
-	result, err := writeOperation(ctx, s, "ExpireGatewayEventWithDelivery", nil,
+	result, err := writeOperationLocking(ctx, s, "ExpireGatewayEventWithDelivery", gatewayWriteLock,
 		func(ctx context.Context, tx pgx.Tx, now time.Time) (resultPair[*storagev1.GatewayDelivery, bool], error) {
 			delivery, created, err := expireGatewayEventWithDelivery(ctx, tx, projection, now)
 			return resultPair[*storagev1.GatewayDelivery, bool]{First: delivery, Second: created}, err
@@ -505,7 +505,7 @@ func (s *Store) MarkExpiredGatewayEventDeadLettered(
 func (s *Store) ProjectGatewayTerminal(
 	ctx context.Context, projection storagev1.GatewayTerminalProjection,
 ) (*storagev1.GatewayDelivery, bool, error) {
-	result, err := writeOperation(ctx, s, "ProjectGatewayTerminal", nil,
+	result, err := writeOperationLocking(ctx, s, "ProjectGatewayTerminal", gatewayWriteLock,
 		func(ctx context.Context, tx pgx.Tx, now time.Time) (resultPair[*storagev1.GatewayDelivery, bool], error) {
 			delivery, created, err := projectGatewayTerminal(ctx, tx, projection, now)
 			return resultPair[*storagev1.GatewayDelivery, bool]{First: delivery, Second: created}, err

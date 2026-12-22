@@ -40,6 +40,7 @@ func taskDataFenceFrom(ctx context.Context) (storagev1.TaskDataFence, bool) {
 // see startWrite. A method left out still checks its fence, in a round trip
 // of its own.
 var fencedWrites = map[string]bool{
+	"EnqueueGatewayMessage":                true,
 	"AppendExecutionEvent":                 true,
 	"AppendExecutionEventIfAbsent":         true,
 	"AppendExecutionEventWithPlanIfAbsent": true,

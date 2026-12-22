@@ -10,6 +10,21 @@ Measurements quoted here were taken on a shared development machine against
 PostgreSQL 17 in Docker. They show direction and rough size, not what a
 production server will do.
 
+## Teammate and room retention
+
+Inbox rotation, purge and room compaction remove rows from the live view.
+PostgreSQL can retain earlier row versions until vacuum runs. Write-ahead
+logs, backups and replicas have their own retention schedules. Apply the
+same access restrictions to them as to the private inbox. Keep delivery
+disabled after a restore until the operator has checked ownership, replaced
+room grants and reconciled outstanding sends against provider receipts.
+
+Gateway maintenance waits for in-flight writes before taking its snapshot.
+It blocks new gateway writes across the dataset, including other namespaces,
+until it commits. Ordinary gateway reads can continue. Run the first sweep
+away from peak traffic and monitor write latency and transaction retries.
+Compaction can remove many rows in one transaction.
+
 ## Connection pools
 
 | Flag | Default | Meaning |
