@@ -805,8 +805,9 @@ func decodeRecommendedCursor(cursor string) (findingRanks, *pageKey, error) {
 	if len(first) != 3 || json.Unmarshal([]byte(rest), &key) != nil || len(key) != 2 {
 		return findingRanks{}, nil, invalidCursor()
 	}
-	for _, digit := range []byte(first) {
-		if digit < '0' || digit > '4' {
+	// Severity ranks 0 to 4, validation and confidence 0 to 3.
+	for i, highest := range []byte("433") {
+		if first[i] < '0' || first[i] > highest {
 			return findingRanks{}, nil, invalidCursor()
 		}
 	}

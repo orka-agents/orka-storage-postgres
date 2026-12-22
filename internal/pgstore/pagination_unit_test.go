@@ -123,13 +123,15 @@ func TestRecommendedCursor(t *testing.T) {
 	byTime, err := encodePageCursor(cursorTime, "finding-1")
 	require.NoError(t, err)
 	refused := map[string]string{
-		"an update-time cursor": byTime,
-		"two ranks":             encodeKeysetCursor("43", `["2030-01-02T03:04:05.000000678Z","a"]`),
-		"a rank above four":     encodeKeysetCursor("453", `["2030-01-02T03:04:05.000000678Z","a"]`),
-		"a rank that is a sign": encodeKeysetCursor("4-3", `["2030-01-02T03:04:05.000000678Z","a"]`),
-		"no ID":                 encodeKeysetCursor("433", `["2030-01-02T03:04:05.000000678Z"]`),
-		"no time":               encodeKeysetCursor("433", `["yesterday","a"]`),
-		"a second part of text": encodeKeysetCursor("433", "finding-1"),
+		"an update-time cursor":    byTime,
+		"two ranks":                encodeKeysetCursor("43", `["2030-01-02T03:04:05.000000678Z","a"]`),
+		"a severity above four":    encodeKeysetCursor("533", `["2030-01-02T03:04:05.000000678Z","a"]`),
+		"a validation above three": encodeKeysetCursor("443", `["2030-01-02T03:04:05.000000678Z","a"]`),
+		"a confidence above three": encodeKeysetCursor("434", `["2030-01-02T03:04:05.000000678Z","a"]`),
+		"a rank that is a sign":    encodeKeysetCursor("4-3", `["2030-01-02T03:04:05.000000678Z","a"]`),
+		"no ID":                    encodeKeysetCursor("433", `["2030-01-02T03:04:05.000000678Z"]`),
+		"no time":                  encodeKeysetCursor("433", `["yesterday","a"]`),
+		"a second part of text":    encodeKeysetCursor("433", "finding-1"),
 	}
 	maps.Copy(refused, malformedCursors)
 	for name, cursor := range refused {
