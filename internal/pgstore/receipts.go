@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	storagev1 "github.com/orka-agents/orka/pkg/storage/v1"
 )
 
@@ -31,6 +32,21 @@ type noResult struct{}
 // replay of a committed operation returns the recorded result without
 // running body. A refusal, or an error from body, commits nothing and records
 // no receipt.
+//
+// The receipt check keeps its place in that order without a write reading
+// for its receipt first. Reading a receipt that is not there takes a
+// predicate lock on the page of the receipt key where the new receipt goes,
+// and operation IDs are time ordered, so that is the same page for every
+// write in progress: each would conflict with every other and all but one
+// would run again. A write therefore runs first without reading its receipt,
+// and that attempt's outcome stands only where the receipt could not have
+// changed it. If it commits, the receipt key proves that the operation had no
+// receipt. If it fails, at a check after the receipt's place or in body, it
+// reads the receipt before it answers, in the same snapshot: with no receipt
+// the failure is the answer, as it would have been with the read first. In
+// every other case, a receipt found or one the insert collided with, the
+// attempt is rolled back and the write runs again reading its receipt first,
+// which replays or refuses as the receipt says.
 //
 // explicitFence is the ControllerEpochFence a method takes as a parameter, or
 // nil. It must equal the envelope's fence.
@@ -113,14 +129,30 @@ func writeOperationWith[R any](
 		pool = s.control
 	}
 	var result R
+	// receiptFirst is set by an attempt whose outcome depends on the
+	// operation's receipt. The attempts after it read the receipt first.
+	receiptFirst := false
 	err := s.inTx(ctx, pool, readWrite, func(ctx context.Context, tx pgx.Tx) error {
-		if lock != "" {
-			if _, err := tx.Exec(ctx, lock); err != nil {
-				return fmt.Errorf("%s: lock: %w", method, err)
+		var (
+			record datasetRecord
+			stored []byte
+			replay bool
+			err    error
+		)
+		if receiptFirst {
+			if lock != "" {
+				if _, err := tx.Exec(ctx, lock); err != nil {
+					return fmt.Errorf("%s: lock: %w", method, err)
+				}
 			}
+			record, stored, replay, err = checkWrite(ctx, tx, method, envelope)
+		} else {
+			var held *heldFence
+			record, held, err = startWrite(ctx, tx, method, lock, envelope)
+			ctx = withHeldFence(ctx, held)
 		}
-		record, stored, replay, err := checkWrite(ctx, tx, method, envelope)
 		if err != nil {
+			receiptFirst = receiptFirst || errors.Is(err, errRunAgain)
 			return err
 		}
 		if replay {
@@ -137,28 +169,73 @@ func writeOperationWith[R any](
 			return err
 		}
 		result, err = body(ctx, tx, record.now)
-		if err != nil {
-			return err
+		var encoded []byte
+		if err == nil {
+			encoded, err = encodeReceiptResult(method, result)
 		}
-		encoded, err := encodeReceiptResult(method, result)
-		if err != nil {
-			return err
+		if err == nil {
+			err = insertOperationReceipt(ctx, tx, operationReceipt{
+				operationID: envelope.OperationID,
+				method:      method,
+				digest:      envelope.RequestDigest,
+				state:       operationCommitted,
+				fence:       envelope.Fence,
+				issuedAt:    envelope.IssuedAt,
+				recordedAt:  record.now,
+				result:      encoded,
+			})
 		}
-		return insertOperationReceipt(ctx, tx, operationReceipt{
-			operationID: envelope.OperationID,
-			method:      method,
-			digest:      envelope.RequestDigest,
-			state:       operationCommitted,
-			fence:       envelope.Fence,
-			issuedAt:    envelope.IssuedAt,
-			recordedAt:  record.now,
-			result:      encoded,
-		})
+		if err != nil && !receiptFirst {
+			err = failWithoutReceipt(ctx, tx, envelope.OperationID, err)
+			receiptFirst = errors.Is(err, errRunAgain)
+		}
+		return err
 	})
 	if err != nil {
 		return zero, err
 	}
 	return result, nil
+}
+
+// codeInFailedTransaction is the PostgreSQL error code of a statement sent
+// in a transaction that an earlier error aborted.
+const codeInFailedTransaction = "25P02"
+
+// failWithoutReceipt returns what a write attempt that has not read its
+// operation's receipt answers when it fails with failure, at or after the
+// receipt's place in the order of the checks. A serialization failure or
+// deadlock is returned as it is: the transaction runs again either way.
+// Otherwise the attempt reads the receipt now, from the snapshot the read
+// would have had first, and failure stands if there is none. With a receipt,
+// or when the receipt key refused the attempt's own receipt, or when the
+// transaction is aborted and cannot read, the answer is errRunAgain: the
+// write runs again reading its receipt first.
+func failWithoutReceipt(ctx context.Context, tx pgx.Tx, operationID string, failure error) error {
+	if receiptKeyTaken(failure) {
+		return errRunAgain
+	}
+	if retryable(failure) {
+		return failure
+	}
+	_, found, err := readOperationReceipt(ctx, tx, operationID)
+	if err == nil {
+		if found {
+			return errRunAgain
+		}
+		return failure
+	}
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == codeInFailedTransaction {
+		return errRunAgain
+	}
+	return err
+}
+
+// receiptKeyTaken reports whether err is the receipt key refusing a receipt:
+// the operation already has one, which the transaction's snapshot may not
+// show. It is the one unique violation retryable holds.
+func receiptKeyTaken(err error) bool {
+	pgErr, ok := errors.AsType[*pgconn.PgError](err)
+	return ok && pgErr.Code == codeUniqueViolation && retryable(err)
 }
 
 // requireEnvelopeFence checks that a method's explicit fence equals the
@@ -175,9 +252,101 @@ func requireEnvelopeFence(explicit, envelope storagev1.ControllerEpochFence) err
 	return nil
 }
 
-// checkWrite runs the commit-time checks before a write's own
-// preconditions. It returns the stored result and true for a replay of a
-// committed operation.
+// startWrite runs the commit-time checks of a write attempt that does not
+// read its operation's receipt, and sends every statement they need in one
+// round trip: lock, if the write has one, then the dataset row locked for
+// share, the controller epoch, and for a write of fencedWrites under a Task
+// data fence the fence check its body starts with, which it returns for the
+// body. It judges the results in the contract's order, so a refusal earlier
+// in the order wins over the failure of a later statement. A failure at or
+// after the receipt's place is answered as failWithoutReceipt says.
+//
+// A batch whose statements cannot all be prepared runs none of them, the
+// dataset row included, so a dataset the adapter cannot serve could fail it
+// before the row says so. Then startWrite answers errRunAgain: the attempt
+// that reads the receipt first sends its statements one at a time, and
+// refuses such a dataset by its row.
+func startWrite(
+	ctx context.Context, tx pgx.Tx, method, lock string, envelope storagev1.WriteEnvelope,
+) (datasetRecord, *heldFence, error) {
+	batch := &pgx.Batch{}
+	if lock != "" {
+		batch.Queue(lock)
+	}
+	batch.Queue(datasetQuery(lockShare))
+	fence, fenceErr := storagev1.NormalizeEpochFence(envelope.Fence)
+	if fenceErr == nil {
+		batch.Queue(controllerEpochQuery, fence.Name)
+	}
+	var guards *fenceCheck
+	if taskData, ok := taskDataFenceFrom(ctx); ok && fencedWrites[method] {
+		guards = queueFenceCheck(batch, taskData, lockGuards)
+	}
+	results := tx.SendBatch(ctx, batch)
+	var held *heldFence
+	// The checks from the receipt's place on.
+	afterReceipt := func(record datasetRecord) error {
+		if err := refuseNewOperation(record, envelope); err != nil {
+			return err
+		}
+		if fenceErr != nil {
+			return fenceErr
+		}
+		if err := scanControllerEpoch(results.QueryRow(), fence); err != nil {
+			return err
+		}
+		if guards == nil {
+			return nil
+		}
+		refusal, err := guards.read(results)
+		held = &heldFence{fence: guards.fence, refusal: refusal}
+		return err
+	}
+	record, err := readWriteDataset(results, method, lock != "", envelope)
+	if err != nil {
+		_ = results.Close()
+		if _, unsent := errors.AsType[pgx.ErrPreprocessingBatch](err); unsent {
+			return datasetRecord{}, nil, errRunAgain
+		}
+		return datasetRecord{}, nil, err
+	}
+	err = afterReceipt(record)
+	if closeErr := results.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return datasetRecord{}, nil, failWithoutReceipt(ctx, tx, envelope.OperationID, err)
+	}
+	return record, held, nil
+}
+
+// readWriteDataset judges the first results of startWrite's statements: the
+// lock, if the write has one, and the dataset row, which must be one the
+// adapter can serve and the dataset the write names.
+func readWriteDataset(
+	results pgx.BatchResults, method string, locked bool, envelope storagev1.WriteEnvelope,
+) (datasetRecord, error) {
+	if locked {
+		if _, err := results.Exec(); err != nil {
+			return datasetRecord{}, fmt.Errorf("%s: lock: %w", method, err)
+		}
+	}
+	record, err := scanDataset(results.QueryRow())
+	if err != nil {
+		return datasetRecord{}, err
+	}
+	if err := record.requireCompatible(); err != nil {
+		return datasetRecord{}, err
+	}
+	if err := record.requireDataset(envelope.DatasetID); err != nil {
+		return datasetRecord{}, err
+	}
+	return record, nil
+}
+
+// checkWrite runs the commit-time checks of a write attempt that reads its
+// operation's receipt in its place in the order, one statement at a time. It
+// returns the stored result and true for a replay of a committed operation.
 func checkWrite(
 	ctx context.Context, tx pgx.Tx, method string, envelope storagev1.WriteEnvelope,
 ) (datasetRecord, []byte, bool, error) {
@@ -196,34 +365,13 @@ func checkWrite(
 		return datasetRecord{}, nil, false, err
 	}
 	if found {
-		if err := receipt.matches(method, envelope.RequestDigest); err != nil {
+		stored, err := receipt.replay(method, envelope.RequestDigest)
+		if err != nil {
 			return datasetRecord{}, nil, false, err
 		}
-		if receipt.state == operationAborted {
-			return datasetRecord{}, nil, false, fmt.Errorf("%w: operation %q", storagev1.ErrOperationAborted, envelope.OperationID)
-		}
-		if receipt.cleared {
-			return datasetRecord{}, nil, false, fmt.Errorf(
-				"%w: operation %q committed, but its result was cleared with the connector custody it carried",
-				storagev1.ErrConflict, envelope.OperationID)
-		}
-		return record, receipt.result, true, nil
+		return record, stored, true, nil
 	}
-	now := record.now
-	if now.Sub(envelope.IssuedAt) > storagev1.MaxOperationAge {
-		return datasetRecord{}, nil, false, fmt.Errorf("%w: operation %q was issued at %s, more than %s ago",
-			storagev1.ErrOperationExpired, envelope.OperationID, envelope.IssuedAt.UTC().Format(time.RFC3339Nano),
-			storagev1.MaxOperationAge)
-	}
-	if envelope.IssuedAt.Sub(now) > storagev1.MaxClockSkew {
-		return datasetRecord{}, nil, false, fmt.Errorf("%w: operation %q was issued at %s, more than %s ahead of the database clock",
-			storagev1.ErrClockSkew, envelope.OperationID, envelope.IssuedAt.UTC().Format(time.RFC3339Nano),
-			storagev1.MaxClockSkew)
-	}
-	if err := record.requireReady(); err != nil {
-		return datasetRecord{}, nil, false, err
-	}
-	if err := record.binding.refuseDetached(); err != nil {
+	if err := refuseNewOperation(record, envelope); err != nil {
 		return datasetRecord{}, nil, false, err
 	}
 	if err := requireControllerEpoch(ctx, tx, envelope.Fence); err != nil {
@@ -232,6 +380,31 @@ func checkWrite(
 	return record, nil, false, nil
 }
 
+// refuseNewOperation runs the checks of an operation that has no receipt
+// which the dataset row decides: the operation's age, the clock and the
+// dataset state. The controller epoch fence follows them.
+func refuseNewOperation(record datasetRecord, envelope storagev1.WriteEnvelope) error {
+	now := record.now
+	if now.Sub(envelope.IssuedAt) > storagev1.MaxOperationAge {
+		return fmt.Errorf("%w: operation %q was issued at %s, more than %s ago",
+			storagev1.ErrOperationExpired, envelope.OperationID, envelope.IssuedAt.UTC().Format(time.RFC3339Nano),
+			storagev1.MaxOperationAge)
+	}
+	if envelope.IssuedAt.Sub(now) > storagev1.MaxClockSkew {
+		return fmt.Errorf("%w: operation %q was issued at %s, more than %s ahead of the database clock",
+			storagev1.ErrClockSkew, envelope.OperationID, envelope.IssuedAt.UTC().Format(time.RFC3339Nano),
+			storagev1.MaxClockSkew)
+	}
+	if err := record.requireReady(); err != nil {
+		return err
+	}
+	return record.binding.refuseDetached()
+}
+
+// controllerEpochQuery reads what a controller epoch fence is checked
+// against: the epoch the dataset holds under a name, and its holder.
+const controllerEpochQuery = `SELECT epoch, holder_id FROM controller_epochs WHERE name = $1`
+
 // requireControllerEpoch checks that fence is the epoch the dataset holds.
 // The caller holds the dataset row, which every epoch change updates.
 func requireControllerEpoch(ctx context.Context, tx pgx.Tx, fence storagev1.ControllerEpochFence) error {
@@ -239,16 +412,26 @@ func requireControllerEpoch(ctx context.Context, tx pgx.Tx, fence storagev1.Cont
 	if err != nil {
 		return err
 	}
-	stored, err := readEpoch(ctx, tx, fence.Name)
-	if errors.Is(err, errNoEpoch) {
+	return scanControllerEpoch(tx.QueryRow(ctx, controllerEpochQuery, fence.Name), fence)
+}
+
+// scanControllerEpoch checks fence, normalized, against the row of
+// controllerEpochQuery for its name.
+func scanControllerEpoch(row pgx.Row, fence storagev1.ControllerEpochFence) error {
+	var (
+		epoch  int64
+		holder string
+	)
+	err := row.Scan(&epoch, &holder)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return storagev1.FencedErrorf("controller epoch %q does not exist", fence.Name)
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf("read controller epoch: %w", err)
 	}
-	if stored.epoch.Epoch != fence.Epoch || stored.epoch.HolderID != fence.HolderID {
+	if epoch != fence.Epoch || holder != fence.HolderID {
 		return storagev1.FencedErrorf("controller epoch fence %s/%d/%s does not match current %d/%s",
-			fence.Name, fence.Epoch, fence.HolderID, stored.epoch.Epoch, stored.epoch.HolderID)
+			fence.Name, fence.Epoch, fence.HolderID, epoch, holder)
 	}
 	return nil
 }
@@ -275,6 +458,24 @@ func (r operationReceipt) matches(method, digest string) error {
 			storagev1.ErrDuplicateMismatch, r.operationID, r.method)
 	}
 	return nil
+}
+
+// replay returns the result the receipt keeps for a replay of its operation
+// as the method request with digest. It refuses a different request, an
+// aborted operation and a result cleared with its custody.
+func (r operationReceipt) replay(method, digest string) ([]byte, error) {
+	if err := r.matches(method, digest); err != nil {
+		return nil, err
+	}
+	if r.state == operationAborted {
+		return nil, fmt.Errorf("%w: operation %q", storagev1.ErrOperationAborted, r.operationID)
+	}
+	if r.cleared {
+		return nil, fmt.Errorf(
+			"%w: operation %q committed, but its result was cleared with the connector custody it carried",
+			storagev1.ErrConflict, r.operationID)
+	}
+	return r.result, nil
 }
 
 func (r operationReceipt) outcome() storagev1.OperationOutcome {
