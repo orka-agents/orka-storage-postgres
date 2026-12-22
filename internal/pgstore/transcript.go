@@ -494,11 +494,13 @@ func transcriptSearchQuery(filter storagev1.TranscriptSearchFilter) (string, []a
 						AND cutoff.message_id = bound.through_message_id COLLATE "C")
 			) `)
 	}
+	source := transcriptSearchNewestFirst
+	if bounded || filter.SessionName != "" || len(compactStrings(filter.SessionNames)) > 0 {
+		source = transcriptSearchOfSessions
+	}
 	query.WriteString(`SELECT message.id, message.message_id, message.session_name, message.role,
-			COALESCE(message.name, ''), message.content, message.created_at
-		FROM session_messages AS message
-		JOIN sessions AS session ON session.namespace = message.namespace AND session.name = message.session_name
-		WHERE message.namespace = $1 AND session.session_type <> $2 AND message.content <> ''`)
+			COALESCE(message.name, '') AS name, message.content, message.created_at
+		FROM ` + source + ` AND message.content <> ''`)
 	if bounded {
 		query.WriteString(` AND NOT EXISTS (
 			SELECT 1 FROM bounds AS bound
@@ -528,6 +530,30 @@ func transcriptSearchQuery(filter storagev1.TranscriptSearchFilter) (string, []a
 		arg(boundedLimit(filter.Limit, defaultTranscriptLimit, maxTranscriptLimit)))
 	return query.String(), args
 }
+
+// Where a search reads its messages, with the conditions every search has:
+// the namespace, $1, and no Session of the gateway's type, $2.
+const (
+	// transcriptSearchOfSessions is for a search that names its Sessions,
+	// which finds their messages by the Session.
+	transcriptSearchOfSessions = `session_messages AS message
+		JOIN sessions AS session ON session.namespace = message.namespace AND session.name = message.session_name
+		WHERE message.namespace = $1 AND session.session_type <> $2`
+	// transcriptSearchNewestFirst is for a search of the whole namespace. It
+	// reads the messages in the order of the results, which is the order of
+	// the index session_messages_search, so it ends at the last result and
+	// reads every message only for a term with fewer matches than the limit.
+	// PostgreSQL cannot estimate how many messages match a term, and given the
+	// choice it reads and sorts them all. The inner LIMIT, which is no limit,
+	// takes the choice away: conditions stay outside it, and a limit of
+	// unknown size is planned for its first rows, from the index. The
+	// Session's type is looked up for each match, not joined, because a join
+	// may lose the order.
+	transcriptSearchNewestFirst = `(SELECT * FROM session_messages WHERE namespace = $1
+			ORDER BY created_at DESC, id DESC LIMIT (SELECT 9223372036854775807)) AS message
+		WHERE (SELECT session.session_type FROM sessions AS session
+			WHERE session.namespace = message.namespace AND session.name = message.session_name) <> $2`
+)
 
 // transcriptSearchTerms splits a query into terms at whitespace, keeping a
 // quoted phrase whole.
@@ -598,7 +624,8 @@ func boundedLimit(limit, def, maximum int) int {
 // differ when lowercasing changes a letter's byte width.
 func buildSnippet(content, term string, maxLen int) string {
 	content = strings.Join(strings.Fields(content), " ")
-	if maxLen <= 0 || len([]rune(content)) <= maxLen {
+	length := utf8.RuneCountInString(content)
+	if maxLen <= 0 || length <= maxLen {
 		return content
 	}
 	idx := -1
@@ -617,25 +644,37 @@ func buildSnippet(content, term string, maxLen int) string {
 			}
 		}
 	}
-	runes := []rune(content)
 	if idx < 0 {
-		return string(runes[:maxLen]) + "…"
+		return content[:runeOffset(content, maxLen)] + "…"
 	}
 	// strings.ToLower maps each rune to one rune, perhaps of another byte width,
 	// so the match starts at the same rune in content as in lowerContent.
 	center := utf8.RuneCountInString(lowerContent[:idx])
 	start := max(center-maxLen/3, 0)
 	end := start + maxLen
-	if end > len(runes) {
-		end = len(runes)
+	if end > length {
+		end = length
 		start = max(end-maxLen, 0)
 	}
-	snippet := string(runes[start:end])
+	from := runeOffset(content, start)
+	snippet := content[from : from+runeOffset(content[from:], end-start)]
 	if start > 0 {
 		snippet = "…" + snippet
 	}
-	if end < len(runes) {
+	if end < length {
 		snippet += "…"
 	}
 	return snippet
+}
+
+// runeOffset returns the offset in s of its rune at index, or the length of
+// s when it has no more than index runes.
+func runeOffset(s string, index int) int {
+	for offset := range s {
+		if index == 0 {
+			return offset
+		}
+		index--
+	}
+	return len(s)
 }
