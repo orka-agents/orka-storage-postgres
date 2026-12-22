@@ -95,12 +95,12 @@ docs/                        this note and operator documentation
   tagged, and is replaced by the next tag.
 - **Vendored contract.** For now the module builds against a pre-release
   copy of `pkg/storage` in `third_party/orka-storage`, through a `replace`
-  directive in `go.mod`. That copy is `ContractRevision` 20 and wire
-  `ProtocolRevision` 16: it adds wire services for the families after layer 3,
-  including the security scan, finding and scan ingestion services, and
-  adapterkit's Kubernetes ServiceAccount token authentication. The copy is
-  not edited here. It is replaced, together with the `replace` directive, by
-  the first tag that carries that revision.
+  directive in `go.mod`. That copy is the one on Orka `main` at `15dd8ae9d`,
+  with `ContractRevision` 22 and wire `ProtocolRevision` 16. It has no wire
+  services for the security families, so the adapter does not declare them;
+  the Store still implements them. The copy is not edited here. It is
+  replaced, together with the `replace` directive, by the first tag that
+  carries that revision.
 - The PostgreSQL driver is `github.com/jackc/pgx/v5` with `pgxpool`, used
   directly rather than through `database/sql`: it exposes `BeforeConnect` for
   Entra tokens, `pgconn.SafeToRetry` for send evidence, binary bytea, batched

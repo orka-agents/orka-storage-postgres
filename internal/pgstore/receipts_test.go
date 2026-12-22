@@ -271,3 +271,39 @@ func TestAWriteToADatasetOfAnEarlierVersionIsRefusedByItsRow(t *testing.T) {
 	require.ErrorContains(t, err, "the dataset has schema version 1")
 	require.ErrorIs(t, store.CheckTaskDataFence(t.Context(), taskData), storagev1.ErrIncompatible)
 }
+
+// A receipt that schema version 13 recorded, whose result lacks the fields
+// version 14 added, still answers a replay after the upgrade.
+func TestAReceiptOfTheSchemaBeforeReplyPoliciesReplays(t *testing.T) {
+	store := newDataset(t)
+	epoch := advance(t, store)
+
+	admission := acceptance(gatewayEvent("earlier", "gw-earlier", requestTime))
+	admitCtx := writeContext(t, store, epoch, "AdmitGatewayEvent")
+	admitted, _, err := store.AdmitGatewayEvent(admitCtx, admission)
+	require.NoError(t, err)
+	mutation := storagev1.GitHubMutationRecord{ID: "mutation", MonitorNamespace: namespace, MonitorName: monitorName,
+		Operation: "comment", Status: "pending", CreatedAt: requestTime}
+	require.NoError(t, store.CreateGitHubMutationRecord(writeContext(t, store, epoch, "CreateGitHubMutationRecord"), &mutation))
+	updateCtx := writeContext(t, store, epoch, "UpdateGitHubMutationRecord")
+	require.NoError(t, store.UpdateGitHubMutationRecord(updateCtx, &mutation))
+
+	// Version 13 recorded an update's result as its time.
+	execSQL(t, store, `UPDATE operation_receipts SET result = convert_to(
+			(convert_from(result, 'UTF8')::jsonb #- '{First,*,ExplicitRepliesOnly}' #- '{First,*,RoomLinkDigest}')::text, 'UTF8')
+		WHERE method LIKE '%AdmitGatewayEvent'`)
+	execSQL(t, store, `UPDATE operation_receipts SET result = convert_to('{"t":"AQAAAA7bHvXlAAAAAP//"}', 'UTF8')
+		WHERE method LIKE '%UpdateGitHubMutationRecord'`)
+	var stripped int
+	require.NoError(t, datasetConn(t, store).QueryRow(t.Context(), `SELECT count(*) FROM operation_receipts
+		WHERE (method LIKE '%AdmitGatewayEvent' OR method LIKE '%UpdateGitHubMutationRecord')
+			AND convert_from(result, 'UTF8') !~ 'ExplicitRepliesOnly|RoomLinkDigest|ProvenanceJSON'`).Scan(&stripped))
+	require.Equal(t, 2, stripped)
+
+	replayed, created, err := store.AdmitGatewayEvent(admitCtx, admission)
+	require.NoError(t, err)
+	require.True(t, created)
+	require.Equal(t, admitted, replayed)
+	require.NoError(t, store.UpdateGitHubMutationRecord(updateCtx, &mutation))
+	require.Empty(t, mutation.ProvenanceJSON)
+}

@@ -67,7 +67,8 @@ const gatewayEventColumns = `id, namespace, namespace_uid, gateway_uid, gateway_
 	event_type, state, state_message, account_id, context_id, thread_id, sender_id, sender_display_name, text,
 	reply_target, metadata_json, session_name, task_name, task_uid, task_runtime_allowed_tools_json, delivery_id,
 	provider_message_id, trace_parent, trace_state, transcript_order, attempt_count, claim_owner, claim_until,
-	next_attempt_at, occurred_at, received_at, expires_at, created_at, updated_at, completed_at`
+	next_attempt_at, occurred_at, received_at, expires_at, created_at, updated_at, completed_at,
+	explicit_replies_only, room_link_digest`
 
 // scanGatewayEvent scans a row of gatewayEventColumns.
 func scanGatewayEvent(row pgx.Row) (*storagev1.GatewayEvent, error) {
@@ -82,7 +83,7 @@ func scanGatewayEvent(row pgx.Row) (*storagev1.GatewayEvent, error) {
 		&event.ReplyTarget, &metadata, &event.SessionName, &event.TaskName, &event.TaskUID, &allowedTools,
 		&event.DeliveryID, &event.ProviderMessageID, &event.TraceParent, &event.TraceState, &event.TranscriptOrder,
 		&event.AttemptCount, &event.ClaimOwner, &claimUntil, &nextAttemptAt, &occurredAt, &receivedAt, &expiresAt,
-		&createdAt, &updatedAt, &completedAt); err != nil {
+		&createdAt, &updatedAt, &completedAt, &event.ExplicitRepliesOnly, &event.RoomLinkDigest); err != nil {
 		return nil, err
 	}
 	event.State = storagev1.GatewayEventState(state)
@@ -379,6 +380,9 @@ func admitGatewayEvent(
 	}
 	appendMessage := admission.AppendUserMessage
 	if appendMessage {
+		if err := checkGatewayRoomSender(ctx, tx, &event, now); err != nil {
+			return nil, false, err
+		}
 		if event.SessionName, err = resolveGatewaySessionName(ctx, tx, &event); err != nil {
 			return nil, false, err
 		}
@@ -574,9 +578,9 @@ func insertGatewayEvent(ctx context.Context, tx pgx.Tx, event *storagev1.Gateway
 			thread_id, sender_id, sender_display_name, text, reply_target, metadata_json, session_name, task_name,
 			task_uid, delivery_id, provider_message_id, trace_parent, trace_state, transcript_order, attempt_count,
 			claim_owner, claim_until, next_attempt_at, occurred_at, received_at, expires_at, created_at, updated_at,
-			completed_at)
+			completed_at, explicit_replies_only, room_link_digest)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22,
-			$23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42)
+			$23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44)
 		ON CONFLICT DO NOTHING
 		RETURNING `+gatewayEventColumns,
 		event.ID, event.Namespace, event.NamespaceUID, event.GatewayUID, event.GatewayGeneration, event.GatewayName,
@@ -585,7 +589,8 @@ func insertGatewayEvent(ctx context.Context, tx pgx.Tx, event *storagev1.Gateway
 		event.AccountID, event.ContextID, event.ThreadID, event.SenderID, event.SenderDisplayName, event.Text,
 		event.ReplyTarget, metadata, event.SessionName, event.TaskName, event.TaskUID, event.DeliveryID,
 		event.ProviderMessageID, event.TraceParent, event.TraceState, event.TranscriptOrder, event.AttemptCount,
-		event.ClaimOwner, optional[0], times[0], optional[1], times[1], times[2], times[3], times[4], optional[2]))
+		event.ClaimOwner, optional[0], times[0], optional[1], times[1], times[2], times[3], times[4], optional[2],
+		event.ExplicitRepliesOnly, event.RoomLinkDigest))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

@@ -7,7 +7,7 @@ import (
 
 const (
 	ContractVersion   = "orka.storage.v1"
-	ContractRevision  = 20
+	ContractRevision  = 22
 	StateContract     = "state.v1"
 	ArtifactsContract = "artifacts.v1"
 )
@@ -73,9 +73,7 @@ type StateProvider interface {
 	MemoryProposalStore
 	MemoryConsolidationStore
 
-	ScanIngestionStore
-	SecurityScanStore
-	SecurityFindingStore
+	SecurityStore
 	RepositoryMonitorStore
 	UsageStore
 	TaskUsageObservationReader

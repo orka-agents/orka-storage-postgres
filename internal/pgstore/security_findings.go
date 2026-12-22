@@ -138,6 +138,9 @@ func upsertFindingTx(
 			"finding title, summary, severity, confidence, validation status, and state are required",
 		)
 	}
+	if err := validateFindingAlias(ctx, tx, &req); err != nil {
+		return storagev1.Finding{}, err
+	}
 	evidence, err := json.Marshal(req.Evidence)
 	if err != nil {
 		return storagev1.Finding{}, storagev1.ValidationErrorf("encode finding evidence: %v", err)
@@ -352,6 +355,60 @@ func (s *Store) GetFindingCounts(ctx context.Context, namespace, repositoryScan 
 	return c, err
 }
 
+// validateFindingAlias checks an upsert that makes a finding an alias, or
+// links it to another finding: its canonical finding is another one of the
+// same RepositoryScan that is not an alias itself, and the finding has no
+// aliases. A finding that keeps its link, or names none, reads no other.
+func validateFindingAlias(ctx context.Context, tx pgx.Tx, f *storagev1.Finding) error {
+	if f.DuplicateOf == "" {
+		return nil
+	}
+	id := f.ID
+	var storedID, storedLink string
+	err := tx.QueryRow(ctx, `SELECT id, duplicate_of FROM security_findings
+		WHERE namespace = $1 AND repository_scan = $2 AND fingerprint = $3`,
+		f.Namespace, f.RepositoryScan, f.Fingerprint).Scan(&storedID, &storedLink)
+	switch {
+	case err == nil:
+		if f.DuplicateOf == storedLink {
+			return nil
+		}
+		id = storedID
+	case !errors.Is(err, pgx.ErrNoRows):
+		return fmt.Errorf("read security finding %q: %w", f.Fingerprint, err)
+	}
+	if strings.TrimSpace(f.DuplicateOf) != f.DuplicateOf {
+		return storagev1.ValidationErrorf("canonical finding ID must not contain surrounding whitespace")
+	}
+	var hasAliases bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM security_findings
+		WHERE namespace = $1 AND duplicate_of = $2 AND duplicate_of <> '')`, f.Namespace, id).Scan(&hasAliases); err != nil {
+		return fmt.Errorf("read the aliases of security finding %q: %w", id, err)
+	}
+	if hasAliases {
+		return storagev1.ValidationErrorf("finding already has aliases and cannot become an alias via upsert")
+	}
+	if f.DuplicateOf == id {
+		return storagev1.ValidationErrorf("duplicate finding must have a distinct canonical ID")
+	}
+	var canonicalRepo, canonicalLink string
+	err = tx.QueryRow(ctx, `SELECT repository_scan, duplicate_of FROM security_findings WHERE namespace = $1 AND id = $2`,
+		f.Namespace, f.DuplicateOf).Scan(&canonicalRepo, &canonicalLink)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return storagev1.ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("read canonical security finding %q: %w", f.DuplicateOf, err)
+	}
+	if canonicalRepo != f.RepositoryScan || canonicalLink != "" {
+		return storagev1.ValidationErrorf("canonical finding must belong to the same RepositoryScan and must not be an alias")
+	}
+	return nil
+}
+
+// UpdateFindingState implements storagev1.SecurityStore. The state of an
+// alias is that of the canonical finding its links lead to within its
+// RepositoryScan; links that lead to none are ErrConflict.
 func (s *Store) UpdateFindingState(ctx context.Context, namespace, id, state string) error {
 	_, err := writeOperation(
 		ctx,
@@ -364,19 +421,28 @@ func (s *Store) UpdateFindingState(ctx context.Context, namespace, id, state str
 			if times.err != nil {
 				return noResult{}, times.err
 			}
-			tag, err := tx.Exec(ctx, `WITH RECURSIVE canonical(id,duplicate_of) AS (
-			SELECT id,duplicate_of FROM security_findings WHERE namespace=$1 AND id=$2
-			UNION SELECT f.id,f.duplicate_of FROM security_findings f JOIN canonical p ON f.id=p.duplicate_of WHERE f.namespace=$3)
+			tag, err := tx.Exec(ctx, `WITH RECURSIVE canonical(id,duplicate_of,repository_scan) AS (
+			SELECT id,duplicate_of,repository_scan FROM security_findings WHERE namespace=$1 AND id=$2
+			UNION SELECT f.id,f.duplicate_of,f.repository_scan FROM security_findings f
+				JOIN canonical p ON f.id=p.duplicate_of AND f.repository_scan=p.repository_scan WHERE f.namespace=$3)
 			UPDATE security_findings SET state=$4,decision_at=CASE WHEN $4 IN
     ('dismissed','suppressed','false_positive') THEN $5 ELSE NULL END,updated_at=$5
 			WHERE namespace=$6 AND id=(SELECT id FROM canonical WHERE duplicate_of='' LIMIT 1)`, namespace, id, namespace, state, nowText, namespace)
 			if err != nil {
 				return noResult{}, err
 			}
-			if tag.RowsAffected() == 0 {
+			if tag.RowsAffected() != 0 {
+				return noResult{}, nil
+			}
+			var exists bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM security_findings WHERE namespace=$1 AND id=$2)`,
+				namespace, id).Scan(&exists); err != nil {
+				return noResult{}, err
+			}
+			if !exists {
 				return noResult{}, storagev1.ErrNotFound
 			}
-			return noResult{}, nil
+			return noResult{}, storagev1.ConflictErrorf("finding alias chain has no canonical finding")
 		},
 	)
 	return err
@@ -433,6 +499,9 @@ func markFindingDuplicateTx(ctx context.Context, tx pgx.Tx, namespace, id, canon
 	if strings.TrimSpace(namespace) == "" || strings.TrimSpace(id) == "" || strings.TrimSpace(canonicalID) == "" ||
 		id == canonicalID {
 		return storagev1.ValidationErrorf("duplicate finding namespace, ID, and distinct canonical ID are required")
+	}
+	if strings.TrimSpace(canonicalID) != canonicalID {
+		return storagev1.ValidationErrorf("canonical finding ID must not contain surrounding whitespace")
 	}
 	var sourceRepo, sourceState, canonicalRepo, canonicalDuplicate, canonicalState string
 	var sourceDecision, canonicalDecision *string

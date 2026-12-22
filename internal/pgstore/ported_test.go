@@ -93,8 +93,13 @@ var waiting = []string{
 	// Memory consolidation runs: each operation's case checks that a refused
 	// operation left none behind.
 	`task-data-fences/every_fence-checking_method_refuses_a_stale_fence(/|$)`,
+	// Memory proposals: a revoked Job's proposal is refused.
+	`task-data-fences/a_revoked_fence_Job_refuses_fenced_operations$`,
 	// Connector custody.
 	`operation-receipts/removing_custody_answers_a_replay_of_its_sealed_result_with_a_conflict$`,
+	// Gateway deliveries: a delivery the controller creates for a pinned
+	// event is refused.
+	`gateway-events/a_suppressed_terminal_projection_completes_the_event_without_a_delivery$`,
 	// Gateway deliveries: each Gateway event write's case observes the
 	// event's delivery.
 	`(write-envelopes|missing-envelopes|maintenance|durability/restart)/` + gatewayEventWrites + `(/|$)`,

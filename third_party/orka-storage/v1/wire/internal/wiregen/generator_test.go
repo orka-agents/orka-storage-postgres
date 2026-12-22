@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
@@ -460,15 +459,7 @@ func TestModelCoversTheMappedFamilies(t *testing.T) {
 		"EnqueueGatewayMessage", "CreateGatewayDelivery", "GetGatewayDelivery", "ListGatewayDeliveries",
 		"ClaimNextGatewayDelivery", "MarkGatewayDeliveryDelivered", "ScheduleGatewayDeliveryRetry",
 		"MarkGatewayDeliveryTerminal", "RetryGatewayDelivery", "MaintainGatewayRecords", "GetGatewayTaskCleanupReceipt",
-		"ListGatewayTaskCleanupReceipts", "DeleteGatewayTaskCleanupReceipt", "ListGatewaySessionCleanupCandidates",
-		"GetScanTaskIngestion", "CompleteScanTaskIngestion",
-		"CreateScanRun", "UpdateScanRun", "GetScanRun", "ListScanRuns", "ListActiveScanRuns",
-		"ListScanRunsPendingCancellation", "RequestScanRunCancellation", "CompleteScanRunCancellation",
-		"UpsertReviewSlice", "ListReviewSlices", "GetReviewSlice", "UpdateReviewSliceStatus", "GetLatestThreatModel",
-		"SaveThreatModel", "SaveThreatModelIfVersion", "UpsertFinding", "UpsertObservedFinding", "GetFinding",
-		"ListFindings", "GetFindingCounts", "UpdateFindingState", "ResolveFindingIfCurrent", "MarkFindingDuplicate",
-		"CreatePatchProposal", "UpdatePatchProposal", "BindPatchProposalPublicationEvidence", "ListPatchProposals",
-		"CreateDroppedFinding", "ListDroppedFindings", "PreviewScanTaskIngestion", "CommitScanTaskIngestion"} {
+		"ListGatewayTaskCleanupReceipts", "DeleteGatewayTaskCleanupReceipt", "ListGatewaySessionCleanupCandidates"} {
 		if !methods[name] {
 			t.Errorf("method %s has no RPC", name)
 		}
@@ -498,13 +489,7 @@ func TestModelCoversTheMappedFamilies(t *testing.T) {
 		"MarkWorkActionRetryPendingRequest", "WorkActionFilter", "ActionRecord", "ActionRecordFilter", "ReviewRecord",
 		"ReviewRecordFilter", "ReviewPublishRecord", "ReviewPublishRecordFilter", "CommandEvent", "CommandEventFilter",
 		"ImplementationJob", "ImplementationJobFilter", "GitHubMutationRecord", "GitHubMutationRecordFilter",
-		"RepairJob", "RepairJobFilter", "MonitorEvent", "MonitorEventFilter",
-		"ScanTaskIdentity", "ScanTaskIngestion", "ScanRun", "ThreatModel", "ChangedLineRange", "ReviewSliceFile",
-		"ReviewSliceTest", "ReviewSlice", "ReviewSliceFilter", "Finding", "FindingEvidenceRef", "FindingFilter", "FindingCounts",
-		"DroppedFinding", "DroppedFindingFilter", "PatchProposal", "PatchPublicationEvidence", "PatchPullRequestEvidence",
-		"PullRequestIntent", "ScanRunKey", "ReviewSliceKey", "ThreatModelKey", "FindingKey",
-		"ReviewSliceStatusUpdate", "FindingDuplicate", "ScanIngestionStep", "ScanIngestionReadResult", "ScanIngestionPreview",
-		"ScanTaskIngestionCommit"} {
+		"RepairJob", "RepairJobFilter", "MonitorEvent", "MonitorEventFilter"} {
 		if !records[name] {
 			t.Errorf("record %s is not mapped", name)
 		}
@@ -655,55 +640,6 @@ func TestGenerationStreamsMonitorPagesAndWritesRecordsBack(t *testing.T) {
 	if len(monitors.methods) != 46 || lists != 11 || writeBacks != 20 {
 		t.Fatalf("Monitors has %d RPCs, %d list streams and %d write-backs; want 46, 11 and 20",
 			len(monitors.methods), lists, writeBacks)
-	}
-}
-
-func TestGenerationStreamsSecurityListsAndWritesRecordsBack(t *testing.T) {
-	m := realModel(t)
-	services := map[string]*service{}
-	for _, svc := range m.services {
-		services[svc.name] = svc
-	}
-	for _, tc := range []struct {
-		service    string
-		streamed   []string
-		rpcs       int
-		writeBacks int
-	}{
-		{"SecurityScans", []string{"ListScanRuns", "ListActiveScanRuns", "ListScanRunsPendingCancellation", "ListReviewSlices"}, 17, 7},
-		{"SecurityFindings", []string{"ListFindings", "ListPatchProposals", "ListDroppedFindings"}, 14, 6},
-		{"ScanIngestion", []string{"PreviewScanTaskIngestion"}, 2, 0},
-	} {
-		svc := services[tc.service]
-		if svc == nil {
-			t.Errorf("no %s service", tc.service)
-			continue
-		}
-		writeBacks := 0
-		for _, method := range svc.methods {
-			if slices.Contains(tc.streamed, method.name) != (method.stream == streamList) {
-				t.Errorf("%s streams %v", method.name, method.stream)
-			}
-			if method.stream == streamList {
-				if paths := listPaths(method.desc.Output(), nil, map[protoreflect.FullName]bool{}); len(paths) != 1 {
-					t.Errorf("%s streams %d lists; want one", method.name, len(paths))
-				}
-			}
-			takesRecord := false
-			for _, param := range method.params {
-				takesRecord = takesRecord || param.conv.kind == convRecordPointer
-			}
-			if takesRecord != (len(method.writeBacks) == 1) {
-				t.Errorf("%s takes a record %v but writes back %d", method.name, takesRecord, len(method.writeBacks))
-			}
-			if takesRecord {
-				writeBacks++
-			}
-		}
-		if len(svc.methods) != tc.rpcs || writeBacks != tc.writeBacks {
-			t.Errorf("%s has %d RPCs and %d write-backs; want %d and %d",
-				tc.service, len(svc.methods), writeBacks, tc.rpcs, tc.writeBacks)
-		}
 	}
 }
 
