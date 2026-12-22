@@ -470,7 +470,8 @@ func TestTeammateWritesNeedAReadyDataset(t *testing.T) {
 func TestTeammateWritesLeaveNoOperationReceipt(t *testing.T) {
 	store, fence := newInboxStore(t)
 	scope := holdInbox(t, store, inboxScope("privacy", fence), inboxAmpleHourly)
-	_, err := store.AdmitTeammateInput(writeContext(t, store, fence, "AdmitTeammateInput"), teammateInboxMessage(scope, "question", "private question"))
+	ctx := writeContext(t, store, fence, "AdmitTeammateInput")
+	_, err := store.AdmitTeammateInput(ctx, teammateInboxMessage(scope, "question", "private question"))
 	require.NoError(t, err)
 	running := startInboxTurn(t, store, scope)
 	_, err = store.AdvanceTeammateTurn(writeContext(t, store, fence, "AdvanceTeammateTurn"), inboxStage(scope, running, "private answer"))

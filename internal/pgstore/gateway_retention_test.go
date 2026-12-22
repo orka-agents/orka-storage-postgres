@@ -295,7 +295,7 @@ func TestGatewayTaskCleanupReceiptsPageAndDeleteExactly(t *testing.T) {
 		t.Helper()
 		receipts, err := store.ListGatewayTaskCleanupReceipts(t.Context(), filter)
 		require.NoError(t, err)
-		var keys [][2]string
+		keys := make([][2]string, 0, len(receipts))
 		for _, receipt := range receipts {
 			keys = append(keys, [2]string{receipt.Namespace, receipt.TaskUID})
 		}

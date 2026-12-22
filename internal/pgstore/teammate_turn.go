@@ -60,10 +60,12 @@ var teammateNotices = map[string]string{
 	teammateOutcomeInterrupted: "This turn was interrupted before an answer was recorded.",
 	teammateOutcomeCancelled:   "This turn was cancelled before an answer was recorded.",
 	teammateOutcomeSuspended:   "This Teammate is suspended and did not process this message. Send a new message after it resumes.",
-	teammateFinishInputTooLarge: "This input and the Teammate's required instructions are too large for its runtime, so no answer was generated. " +
+	teammateFinishInputTooLarge: "This input and the Teammate's required instructions are too large " +
+		"for its runtime, so no answer was generated. " +
 		"This turn will not be retried. Send a new, shorter message. If short messages also fail, " +
 		"ask the administrator to shorten the charter or raise the runtime request limit. Reason: InputTooLarge.",
-	teammateFinishConfigurationConflict: "The Teammate's persona or charter does not match the configuration required for this conversation, " +
+	teammateFinishConfigurationConflict: "The Teammate's persona or charter does not match the configuration required " +
+		"for this conversation, " +
 		"so no answer was generated. This turn will not be retried. Ask the administrator to restore the persona and " +
 		"check that the charter matches its configured digest, then send a new message. Reason: ConfigurationConflict.",
 }
@@ -148,7 +150,8 @@ func (t teammateTx) saveEntry(ctx context.Context, entry teammateEntry) error {
 		epoch = $12, claim_generation = $13, stop_generation = $14, replay_boundary = $15, completed_sequence = $16, lease_until_ns = $17
 		WHERE namespace = $1 AND teammate_uid = $2 AND entry_id = $3`,
 		entry.id, entry.state, entry.outcome, entry.replyID, entry.taskName, entry.taskUID, entry.attemptID, entry.soulDigest,
-		entry.charterDigest, entry.epoch, entry.claimGeneration, entry.stopGeneration, entry.replayBoundary, entry.completedSequence, entry.leaseUntil)
+		entry.charterDigest, entry.epoch, entry.claimGeneration, entry.stopGeneration, entry.replayBoundary,
+		entry.completedSequence, entry.leaseUntil)
 }
 
 func (e teammateEntry) turn() storagev1.TeammateTurn {
@@ -759,7 +762,8 @@ func (t teammateTx) journal(ctx context.Context, entry teammateEntry) (*storagev
 	}
 	defer rows.Close()
 	var text strings.Builder
-	fmt.Fprintf(&text, "Conversation rotated at %s. No handover summary is available. Earlier entries, newest first:\n", rotated.Format(time.RFC3339))
+	fmt.Fprintf(&text, "Conversation rotated at %s. No handover summary is available. Earlier entries, newest first:\n",
+		rotated.Format(time.RFC3339))
 	for rows.Next() {
 		var id, kind, outcome string
 		var createdAt int64

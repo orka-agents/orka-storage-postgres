@@ -173,7 +173,8 @@ func TestTeammateHistoryPagesLookOneMessageAhead(t *testing.T) {
 	log := &queryLog{}
 	store := newDataset(t, log.trace)
 	scope := holdInbox(t, store, inboxScope("count", advance(t, store)), inboxAmpleHourly)
-	sent := []string{"première question", "第二の質問", "третий вопрос", "queued 🙂 question"}
+	sent := make([]string, 0, 6)
+	sent = append(sent, "première question", "第二の質問", "третий вопрос", "queued 🙂 question")
 	var queued string
 	for i, text := range sent {
 		queued = admitToInbox(t, store, teammateInboxMessage(scope, fmt.Sprintf("question-%d", i), text)).EntryID

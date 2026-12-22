@@ -138,7 +138,7 @@ func TestGatewayFollowUpOmitsUnconfirmedPosts(t *testing.T) {
 	epoch := advance(t, store)
 	first := accept(t, store, epoch, recallEvent("first"))
 	next := accept(t, store, epoch, recallEvent("second"))
-	var posts []recallPost
+	posts := make([]recallPost, 0, 10)
 	for i, state := range []storagev1.GatewayDeliveryState{
 		storagev1.GatewayDeliveryPending, storagev1.GatewayDeliverySending, storagev1.GatewayDeliveryRetryScheduled,
 		storagev1.GatewayDeliveryFailed, storagev1.GatewayDeliveryDeadLettered, storagev1.GatewayDeliveryExpired,
@@ -222,7 +222,8 @@ func TestGatewayPostRecallSkipsOtherRoomLinksBeforeLimiting(t *testing.T) {
 	relinkedEvent.RoomLinkDigest = "other-link"
 	relinked := accept(t, store, epoch, relinkedEvent)
 	next := accept(t, store, epoch, recallEvent("restored"))
-	posts := []recallPost{confirmedPost(first, "gdm-linked", "linked answer")}
+	posts := make([]recallPost, 0, 6)
+	posts = append(posts, confirmedPost(first, "gdm-linked", "linked answer"))
 	for i := range 5 {
 		posts = append(posts, confirmedPost(relinked, fmt.Sprintf("gdm-other-%d", i), "other room"))
 	}

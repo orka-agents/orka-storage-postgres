@@ -105,12 +105,12 @@ func scheduleSettle(
 }
 
 func terminateSettle(
-	t *testing.T, store *pgstore.Store, epoch storagev1.ControllerEpochFence, id, owner string,
+	t *testing.T, store *pgstore.Store, epoch storagev1.ControllerEpochFence, id string,
 	state storagev1.GatewayDeliveryState,
 ) error {
 	t.Helper()
 	return store.MarkGatewayDeliveryTerminal(writeContext(t, store, epoch, "MarkGatewayDeliveryTerminal"), namespace,
-		id, owner, state, "permanent", requestTime)
+		id, settleSender, state, "permanent", requestTime)
 }
 
 func retrySettle(
@@ -151,7 +151,7 @@ func TestGatewayDeliveryClaimsFollowTheTranscript(t *testing.T) {
 	require.Equal(t, 2, reclaimed.AttemptCount)
 	require.ErrorIs(t, deliverSettle(t, store, epoch, "gdl-first", settleSender, "stale", requestTime), storagev1.ErrConflict)
 	require.ErrorIs(t, scheduleSettle(t, store, epoch, "gdl-first", settleSender, requestTime), storagev1.ErrConflict)
-	require.ErrorIs(t, terminateSettle(t, store, epoch, "gdl-first", settleSender, storagev1.GatewayDeliveryFailed),
+	require.ErrorIs(t, terminateSettle(t, store, epoch, "gdl-first", storagev1.GatewayDeliveryFailed),
 		storagev1.ErrNotFound)
 
 	next := requestTime.Add(time.Hour)
@@ -321,15 +321,15 @@ func TestAGatewayDeliverySettlesOnlyInATerminalState(t *testing.T) {
 		"", "Bogus", storagev1.GatewayDeliveryPending, storagev1.GatewayDeliverySending,
 		storagev1.GatewayDeliveryRetryScheduled, storagev1.GatewayDeliveryDelivered,
 	} {
-		require.ErrorIs(t, terminateSettle(t, store, epoch, "gdl-terminal", settleSender, state), storagev1.ErrValidation)
+		require.ErrorIs(t, terminateSettle(t, store, epoch, "gdl-terminal", state), storagev1.ErrValidation)
 	}
-	require.NoError(t, terminateSettle(t, store, epoch, "gdl-terminal", settleSender, storagev1.GatewayDeliveryExpired))
+	require.NoError(t, terminateSettle(t, store, epoch, "gdl-terminal", storagev1.GatewayDeliveryExpired))
 	row := readSettleRow(t, store, "gdl-terminal")
 	require.Equal(t, string(storagev1.GatewayDeliveryExpired), row.State)
 	require.Equal(t, "permanent", row.LastError)
 	require.Equal(t, requestTime.Format(settleTimeLayout), row.UpdatedAt)
 	require.Empty(t, row.ClaimOwner)
-	require.ErrorIs(t, terminateSettle(t, store, epoch, "gdl-terminal", settleSender, storagev1.GatewayDeliveryExpired),
+	require.ErrorIs(t, terminateSettle(t, store, epoch, "gdl-terminal", storagev1.GatewayDeliveryExpired),
 		storagev1.ErrNotFound)
 	_, err := retrySettle(t, store, epoch, "gdl-terminal")
 	require.ErrorIs(t, err, storagev1.ErrConflict)
@@ -349,7 +349,7 @@ func TestAGatewayDeliveryRetryStartsItsAttemptsAgain(t *testing.T) {
 			_, err = retrySettle(t, store, epoch, "gdl-retry")
 			require.ErrorIs(t, err, storagev1.ErrConflict)
 			requireSettleClaim(t, store, epoch, settleSender, requestTime, "gdl-retry")
-			require.NoError(t, terminateSettle(t, store, epoch, "gdl-retry", settleSender, state))
+			require.NoError(t, terminateSettle(t, store, epoch, "gdl-retry", state))
 
 			ctx := writeContext(t, store, epoch, "RetryGatewayDelivery")
 			at, expires := requestTime.Add(time.Minute), requestTime.Add(time.Hour)
@@ -384,7 +384,7 @@ func TestAGatewayMessageIsNotRetriedBehindAStartedDelivery(t *testing.T) {
 			require.NoError(t, deliverSettle(t, store, epoch, "gdl-later", settleSender, "provider-1", requestTime))
 		},
 		"retried": func(t *testing.T, store *pgstore.Store, epoch storagev1.ControllerEpochFence) {
-			require.NoError(t, terminateSettle(t, store, epoch, "gdl-later", settleSender, storagev1.GatewayDeliveryFailed))
+			require.NoError(t, terminateSettle(t, store, epoch, "gdl-later", storagev1.GatewayDeliveryFailed))
 			_, err := retrySettle(t, store, epoch, "gdl-later")
 			require.NoError(t, err)
 		},
@@ -399,7 +399,7 @@ func TestAGatewayMessageIsNotRetriedBehindAStartedDelivery(t *testing.T) {
 			fail := func() {
 				t.Helper()
 				requireSettleClaim(t, store, epoch, settleSender, requestTime, "gdl-message")
-				require.NoError(t, terminateSettle(t, store, epoch, "gdl-message", settleSender, storagev1.GatewayDeliveryFailed))
+				require.NoError(t, terminateSettle(t, store, epoch, "gdl-message", storagev1.GatewayDeliveryFailed))
 			}
 			fail()
 			_, err := retrySettle(t, store, epoch, "gdl-message")
@@ -435,7 +435,7 @@ func TestASuppressedTurnsMessageIsNotRetriedBehindALaterTurn(t *testing.T) {
 	fail := func() {
 		t.Helper()
 		requireSettleClaim(t, store, epoch, settleSender, requestTime, "gdl-post")
-		require.NoError(t, terminateSettle(t, store, epoch, "gdl-post", settleSender, storagev1.GatewayDeliveryFailed))
+		require.NoError(t, terminateSettle(t, store, epoch, "gdl-post", storagev1.GatewayDeliveryFailed))
 	}
 	fail()
 	_, err = retrySettle(t, store, epoch, "gdl-post")
@@ -516,7 +516,7 @@ func TestAGatewayMessageRetryAndALaterClaimKeepTheirOrder(t *testing.T) {
 		seedSettleDelivery(t, store, settleSeed{event: event, id: "gdl-later", kind: "message",
 			createdAt: requestTime.Add(time.Second)})
 		requireSettleClaim(t, store, epoch, settleSender, requestTime, "gdl-message")
-		require.NoError(t, terminateSettle(t, store, epoch, "gdl-message", settleSender, storagev1.GatewayDeliveryFailed))
+		require.NoError(t, terminateSettle(t, store, epoch, "gdl-message", storagev1.GatewayDeliveryFailed))
 
 		retryCtx := writeContext(t, store, epoch, "RetryGatewayDelivery")
 		claimCtx := writeContext(t, store, epoch, "ClaimNextGatewayDelivery")
