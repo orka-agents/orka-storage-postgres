@@ -31,7 +31,8 @@ var contractErrors = []error{
 	storagev1.ErrDatasetMismatch, storagev1.ErrClockSkew, storagev1.ErrOperationExpired, storagev1.ErrOperationAborted,
 	storagev1.ErrDuplicateMismatch, storagev1.ErrTaskDataCleanupChanged, storagev1.ErrTaskJobRevoked,
 	storagev1.ErrGatewayOwnedSession, storagev1.ErrSessionConfigurationMismatch, storagev1.ErrUsageSelectionTooLarge,
-	storagev1.ErrGatewaySessionCleanupPending,
+	storagev1.ErrGatewaySessionCleanupPending, storagev1.ErrGatewayMessageReplayOnly,
+	storagev1.ErrTeammateInputTooLarge, storagev1.ErrTeammateCursorExpired,
 }
 
 func isContractError(err error) bool {

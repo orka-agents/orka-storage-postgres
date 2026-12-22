@@ -18,6 +18,22 @@ process and over the wire transport. Until every family passes, the adapter refu
 Orka. The design, and the order in which families are built, are described in
 [docs/design.md](docs/design.md).
 
+## Teammates and conversation history
+
+The adapter targets Orka contract revision 22. Migrations 0015 and 0016 add
+private inboxes, event receipts and gateway cleanup receipts. Private inbox
+data and room messages use separate tables. Treat database backups and
+write-ahead logs as sensitive even after online retention removes rows.
+
+A room turn can recall delivered explicit replies from earlier turns with
+the same session and room grant. A pending or uncertain send contributes
+nothing to recall. Expiring its delivery record removes a reply from that
+view. Ordinary session history is unchanged.
+
+Keep production rooms disabled until both direct and wire conformance,
+restart, and provider audience checks pass. The adapter still has incomplete
+families. Use `--allow-incomplete` only in isolated tests.
+
 ## How it works
 
 - Each dataset is one PostgreSQL schema. The adapter creates and migrates it.

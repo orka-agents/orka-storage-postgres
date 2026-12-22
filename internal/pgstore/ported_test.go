@@ -47,14 +47,13 @@ var ported = []string{
 	`protocols/P3_outbox_projection_delivery$`,
 	`timestamps/outbox_projections$`,
 	`lost-responses/outbox_records_commit_only_under_the_current_fence$`,
-	// Gateway events: admission, dispatch and terminal projection, and the
-	// Gateway event cases of the cross-cutting families.
-	`gateway-events(/|$)`,
+	`gateway-(events|deliveries|cleanup)(/|$)`,
+	`protocols/P7_`,
 	`timestamps/gateway_events$`,
 	`concurrency/(a_renewed_gateway_claim_returns_the_claim_it_renewed|parallel_gateway_claims_lease_each_event_once)$`,
 	// The write-catalog cases of the ported writes.
 	`(write-envelopes|missing-envelopes|maintenance|durability/restart)/` + portedWrites + `(/|$)`,
-	`(write-envelopes|missing-envelopes|maintenance|durability/restart)/` + gatewayEventWrites + `(/|$)`,
+	`(write-envelopes|missing-envelopes|maintenance|durability/restart)/` + gatewayWrites + `(/|$)`,
 }
 
 // portedWrites matches the contract write methods ported so far.
@@ -81,11 +80,13 @@ const portedWrites = `(AdvanceWriteWatermark|SaveResult|DeleteResult|SavePromptR
 	`CreatePatchProposal|UpdatePatchProposal|BindPatchProposalPublicationEvidence|CreateDroppedFinding|` +
 	`CommitScanTaskIngestion|CompleteScanTaskIngestion)`
 
-// gatewayEventWrites matches the writes of GatewayEventStore.
-const gatewayEventWrites = `(AdmitGatewayEvent|ClaimNextGatewayEvent|RenewGatewayEventClaim|` +
+const gatewayWrites = `(AdmitGatewayEvent|ClaimNextGatewayEvent|RenewGatewayEventClaim|` +
 	`FreezeGatewayEventTaskRuntimeAllowedTools|MarkGatewayEventTaskCreated|RetryGatewayEvent|` +
 	`DeferGatewayEventProjection|ExpireGatewayEvent|ExpireGatewayEventWithDelivery|` +
-	`MarkExpiredGatewayEventDeadLettered|ProjectGatewayTerminal)`
+	`MarkExpiredGatewayEventDeadLettered|ProjectGatewayTerminal|` +
+	`CreateGatewayDelivery|ClaimNextGatewayDelivery|MarkGatewayDeliveryDelivered|ScheduleGatewayDeliveryRetry|` +
+	`MarkGatewayDeliveryTerminal|RetryGatewayDelivery|MaintainGatewayRecords|EnqueueGatewayMessage|` +
+	`DeleteGatewayTaskCleanupReceipt)`
 
 // waiting lists the cases of ported families that set up or check records
 // of a family not ported yet, with the family they wait for.
@@ -97,10 +98,4 @@ var waiting = []string{
 	`task-data-fences/a_revoked_fence_Job_refuses_fenced_operations$`,
 	// Connector custody.
 	`operation-receipts/removing_custody_answers_a_replay_of_its_sealed_result_with_a_conflict$`,
-	// Gateway deliveries: a delivery the controller creates for a pinned
-	// event is refused.
-	`gateway-events/a_suppressed_terminal_projection_completes_the_event_without_a_delivery$`,
-	// Gateway deliveries: each Gateway event write's case observes the
-	// event's delivery.
-	`(write-envelopes|missing-envelopes|maintenance|durability/restart)/` + gatewayEventWrites + `(/|$)`,
 }

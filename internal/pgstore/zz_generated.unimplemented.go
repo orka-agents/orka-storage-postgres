@@ -14,7 +14,6 @@ var unimplementedMethods = []string{
 	"AppendAHPJournal",
 	"ArchiveMemoryProposal",
 	"BeginMemoryConsolidationRun",
-	"ClaimNextGatewayDelivery",
 	"CommitMemoryProposalApplication",
 	"CommitSealedConnectorCompletion",
 	"CompleteMemoryConsolidationRun",
@@ -22,7 +21,6 @@ var unimplementedMethods = []string{
 	"ConsumeSealedConnectorConsent",
 	"CreateAHPToken",
 	"CreateAuthSession",
-	"CreateGatewayDelivery",
 	"CreateMemory",
 	"CreateMemoryProposal",
 	"CreateSealedConnectorCompletion",
@@ -34,9 +32,7 @@ var unimplementedMethods = []string{
 	"DeleteConnectorCompletion",
 	"DeleteConnectorConsentsForConnection",
 	"DeleteConnectorCredential",
-	"DeleteGatewayTaskCleanupReceipt",
 	"DeleteMemory",
-	"EnqueueGatewayMessage",
 	"GetAHPChannelState",
 	"GetAHPClient",
 	"GetAHPRecord",
@@ -44,9 +40,6 @@ var unimplementedMethods = []string{
 	"GetAHPSession",
 	"GetAHPTokenByHash",
 	"GetAuthSessionByHash",
-	"GetGatewayDelivery",
-	"GetGatewayMessageBudget",
-	"GetGatewayTaskCleanupReceipt",
 	"GetMemory",
 	"GetMemoryConsolidationCursor",
 	"GetMemoryConsolidationRun",
@@ -57,9 +50,6 @@ var unimplementedMethods = []string{
 	"ListAHPRecords",
 	"ListAHPSessions",
 	"ListAHPTokens",
-	"ListGatewayDeliveries",
-	"ListGatewaySessionCleanupCandidates",
-	"ListGatewayTaskCleanupReceipts",
 	"ListMemories",
 	"ListMemoryConsolidationSessions",
 	"ListMemoryProposals",
@@ -67,9 +57,6 @@ var unimplementedMethods = []string{
 	"ListSealedConnectorConsents",
 	"ListSealedConnectorCredentials",
 	"ListSealedRetiredConnectorCredentials",
-	"MaintainGatewayRecords",
-	"MarkGatewayDeliveryDelivered",
-	"MarkGatewayDeliveryTerminal",
 	"PutAHPClient",
 	"PutAHPRecord",
 	"PutAHPSession",
@@ -82,11 +69,9 @@ var unimplementedMethods = []string{
 	"ReplaceSealedConnectorCredential",
 	"ResolveMemoryProposalApplication",
 	"RetireSealedConnectorCredential",
-	"RetryGatewayDelivery",
 	"ReviewMemoryProposal",
 	"RevokeAHPToken",
 	"RevokeAuthSession",
-	"ScheduleGatewayDeliveryRetry",
 	"SetMemoryDisabled",
 	"ShredConnectorCredential",
 	"TombstoneConnectorCustody",
@@ -108,12 +93,6 @@ func (s *Store) ArchiveMemoryProposal(context.Context, string, string) (err erro
 // BeginMemoryConsolidationRun is not implemented yet.
 func (s *Store) BeginMemoryConsolidationRun(context.Context, *storagev1.MemoryConsolidationRun) (err error) {
 	err = unimplemented("BeginMemoryConsolidationRun")
-	return
-}
-
-// ClaimNextGatewayDelivery is not implemented yet.
-func (s *Store) ClaimNextGatewayDelivery(context.Context, string, string, time.Time, time.Duration) (r0 *storagev1.GatewayDelivery, err error) {
-	err = unimplemented("ClaimNextGatewayDelivery")
 	return
 }
 
@@ -156,12 +135,6 @@ func (s *Store) CreateAHPToken(context.Context, storagev1.AHPToken) (err error) 
 // CreateAuthSession is not implemented yet.
 func (s *Store) CreateAuthSession(context.Context, storagev1.AuthSession) (err error) {
 	err = unimplemented("CreateAuthSession")
-	return
-}
-
-// CreateGatewayDelivery is not implemented yet.
-func (s *Store) CreateGatewayDelivery(context.Context, *storagev1.GatewayDelivery) (r0 *storagev1.GatewayDelivery, r1 bool, err error) {
-	err = unimplemented("CreateGatewayDelivery")
 	return
 }
 
@@ -231,21 +204,9 @@ func (s *Store) DeleteConnectorCredential(context.Context, string) (err error) {
 	return
 }
 
-// DeleteGatewayTaskCleanupReceipt is not implemented yet.
-func (s *Store) DeleteGatewayTaskCleanupReceipt(context.Context, string, string, string) (err error) {
-	err = unimplemented("DeleteGatewayTaskCleanupReceipt")
-	return
-}
-
 // DeleteMemory is not implemented yet.
 func (s *Store) DeleteMemory(context.Context, string, string) (err error) {
 	err = unimplemented("DeleteMemory")
-	return
-}
-
-// EnqueueGatewayMessage is not implemented yet.
-func (s *Store) EnqueueGatewayMessage(context.Context, storagev1.GatewayMessageEnqueue) (r0 *storagev1.GatewayDelivery, r1 bool, err error) {
-	err = unimplemented("EnqueueGatewayMessage")
 	return
 }
 
@@ -288,24 +249,6 @@ func (s *Store) GetAHPTokenByHash(context.Context, string) (r0 storagev1.AHPToke
 // GetAuthSessionByHash is not implemented yet.
 func (s *Store) GetAuthSessionByHash(context.Context, string) (r0 storagev1.AuthSession, err error) {
 	err = unimplemented("GetAuthSessionByHash")
-	return
-}
-
-// GetGatewayDelivery is not implemented yet.
-func (s *Store) GetGatewayDelivery(context.Context, string, string) (r0 *storagev1.GatewayDelivery, err error) {
-	err = unimplemented("GetGatewayDelivery")
-	return
-}
-
-// GetGatewayMessageBudget is not implemented yet.
-func (s *Store) GetGatewayMessageBudget(context.Context, storagev1.GatewayMessageBudgetQuery) (r0 *storagev1.GatewayMessageBudget, err error) {
-	err = unimplemented("GetGatewayMessageBudget")
-	return
-}
-
-// GetGatewayTaskCleanupReceipt is not implemented yet.
-func (s *Store) GetGatewayTaskCleanupReceipt(context.Context, string, string, string) (r0 *storagev1.GatewayTaskCleanupReceipt, err error) {
-	err = unimplemented("GetGatewayTaskCleanupReceipt")
 	return
 }
 
@@ -369,24 +312,6 @@ func (s *Store) ListAHPTokens(context.Context, string) (r0 []storagev1.AHPToken,
 	return
 }
 
-// ListGatewayDeliveries is not implemented yet.
-func (s *Store) ListGatewayDeliveries(context.Context, storagev1.GatewayDeliveryFilter) (r0 []storagev1.GatewayDelivery, err error) {
-	err = unimplemented("ListGatewayDeliveries")
-	return
-}
-
-// ListGatewaySessionCleanupCandidates is not implemented yet.
-func (s *Store) ListGatewaySessionCleanupCandidates(context.Context, storagev1.GatewaySessionCleanupFilter) (r0 storagev1.GatewaySessionCleanupPage, err error) {
-	err = unimplemented("ListGatewaySessionCleanupCandidates")
-	return
-}
-
-// ListGatewayTaskCleanupReceipts is not implemented yet.
-func (s *Store) ListGatewayTaskCleanupReceipts(context.Context, storagev1.GatewayTaskCleanupReceiptFilter) (r0 []storagev1.GatewayTaskCleanupReceipt, err error) {
-	err = unimplemented("ListGatewayTaskCleanupReceipts")
-	return
-}
-
 // ListMemories is not implemented yet.
 func (s *Store) ListMemories(context.Context, storagev1.MemoryFilter) (r0 []storagev1.Memory, err error) {
 	err = unimplemented("ListMemories")
@@ -426,24 +351,6 @@ func (s *Store) ListSealedConnectorCredentials(context.Context, string, int) (r0
 // ListSealedRetiredConnectorCredentials is not implemented yet.
 func (s *Store) ListSealedRetiredConnectorCredentials(context.Context, string, int) (r0 *storagev1.SealedRetiredConnectorCredentialPage, err error) {
 	err = unimplemented("ListSealedRetiredConnectorCredentials")
-	return
-}
-
-// MaintainGatewayRecords is not implemented yet.
-func (s *Store) MaintainGatewayRecords(context.Context, string, time.Time, time.Time) (r0 storagev1.GatewayMaintenanceResult, err error) {
-	err = unimplemented("MaintainGatewayRecords")
-	return
-}
-
-// MarkGatewayDeliveryDelivered is not implemented yet.
-func (s *Store) MarkGatewayDeliveryDelivered(context.Context, string, string, string, string, time.Time) (err error) {
-	err = unimplemented("MarkGatewayDeliveryDelivered")
-	return
-}
-
-// MarkGatewayDeliveryTerminal is not implemented yet.
-func (s *Store) MarkGatewayDeliveryTerminal(context.Context, string, string, string, storagev1.GatewayDeliveryState, string, time.Time) (err error) {
-	err = unimplemented("MarkGatewayDeliveryTerminal")
 	return
 }
 
@@ -519,12 +426,6 @@ func (s *Store) RetireSealedConnectorCredential(context.Context, storagev1.Seale
 	return
 }
 
-// RetryGatewayDelivery is not implemented yet.
-func (s *Store) RetryGatewayDelivery(context.Context, string, string, time.Time, time.Time) (r0 *storagev1.GatewayDelivery, err error) {
-	err = unimplemented("RetryGatewayDelivery")
-	return
-}
-
 // ReviewMemoryProposal is not implemented yet.
 func (s *Store) ReviewMemoryProposal(context.Context, storagev1.MemoryProposalReview) (err error) {
 	err = unimplemented("ReviewMemoryProposal")
@@ -540,12 +441,6 @@ func (s *Store) RevokeAHPToken(context.Context, string, string, time.Time) (err 
 // RevokeAuthSession is not implemented yet.
 func (s *Store) RevokeAuthSession(context.Context, string, time.Time) (err error) {
 	err = unimplemented("RevokeAuthSession")
-	return
-}
-
-// ScheduleGatewayDeliveryRetry is not implemented yet.
-func (s *Store) ScheduleGatewayDeliveryRetry(context.Context, string, string, string, string, time.Time) (err error) {
-	err = unimplemented("ScheduleGatewayDeliveryRetry")
 	return
 }
 
