@@ -159,13 +159,16 @@ func (s *Store) GetReviewSlice(ctx context.Context, namespace, repositoryScan, i
 	return &value, nil
 }
 
+// reviewSlicesList names the review slices list in its cursors.
+const reviewSlicesList = "ListReviewSlices"
+
 // ListReviewSlices implements storagev1.SecurityStore: most recently updated
 // first, then by ID descending, a page after the cursor's update time and ID.
 func (s *Store) ListReviewSlices(
 	ctx context.Context,
 	filter storagev1.ReviewSliceFilter,
 ) ([]storagev1.ReviewSlice, string, error) {
-	after, err := decodePageCursor(filter.Cursor, 1)
+	after, err := decodePageCursor(filter.Cursor, reviewSlicesList, 1)
 	if err != nil {
 		return nil, "", err
 	}
@@ -216,7 +219,7 @@ func (s *Store) ListReviewSlices(
 		return values, "", nil
 	}
 	last := &values[limit-1]
-	next, err := encodePageCursor(last.UpdatedAt, last.ID)
+	next, err := encodePageCursor(reviewSlicesList, last.UpdatedAt, last.ID)
 	if err != nil {
 		return nil, "", err
 	}

@@ -40,45 +40,73 @@ var malformedCursors = map[string]string{
 }
 
 func TestPageCursorRoundTrips(t *testing.T) {
-	cursor, err := encodePageCursor(cursorTime, "id-1")
+	cursor, err := encodePageCursor("ListA", cursorTime, "id-1")
 	require.NoError(t, err)
-	require.Equal(t, encodeKeysetCursor("2030-01-02T03:04:05.000000678Z", "id-1"), cursor,
-		"a time and one tie-breaker are the two parts of a keyset cursor")
-	key, err := decodePageCursor(cursor, 1)
+	require.Equal(t, rawCursor(`["ListA","2030-01-02T03:04:05.000000678Z","id-1"]`), cursor,
+		"a cursor is its list, the time and the tie-breakers")
+	key, err := decodePageCursor(cursor, "ListA", 1)
 	require.NoError(t, err)
 	require.Equal(t, &pageKey{at: "2030-01-02T03:04:05.000000678Z", ties: []string{"id-1"}}, key)
 
 	for _, ties := range [][]string{{""}, {`["a","b","c"]`}, {"a", "b", "c"}, {"", "", ""}, {`quo"te`, "<&>", "é\U0001F600"}} {
-		cursor, err := encodePageCursor(cursorTime, ties...)
+		cursor, err := encodePageCursor("ListA", cursorTime, ties...)
 		require.NoError(t, err)
-		key, err := decodePageCursor(cursor, len(ties))
+		key, err := decodePageCursor(cursor, "ListA", len(ties))
 		require.NoError(t, err)
 		require.Equal(t, ties, key.ties)
 		require.Equal(t, "2030-01-02T03:04:05.000000678Z", key.at)
 	}
 
-	first, err := decodePageCursor("", 1)
+	first, err := decodePageCursor("", "ListA", 1)
 	require.NoError(t, err)
 	require.Nil(t, first, "no cursor is the first page")
-	_, err = encodePageCursor(time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), "id")
+	_, err = encodePageCursor("ListA", time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), "id")
 	require.ErrorIs(t, err, storagev1.ErrValidation)
 }
 
 func TestMalformedPageCursorsAreValidationErrors(t *testing.T) {
 	for name, cursor := range malformedCursors {
 		for _, ties := range []int{1, 3} {
-			_, err := decodePageCursor(cursor, ties)
+			_, err := decodePageCursor(cursor, "ListA", ties)
 			require.ErrorIs(t, err, storagev1.ErrValidation, "%s, read with %d tie-breakers", name, ties)
 		}
 	}
-	one, err := encodePageCursor(cursorTime, "id-1")
+	one, err := encodePageCursor("ListA", cursorTime, "id-1")
 	require.NoError(t, err)
-	_, err = decodePageCursor(one, 3)
-	require.ErrorIs(t, err, storagev1.ErrValidation, "a list with three tie-breakers refuses the cursor of a list with one")
-	two, err := encodePageCursor(cursorTime, "a", "b")
+	_, err = decodePageCursor(one, "ListA", 3)
+	require.ErrorIs(t, err, storagev1.ErrValidation, "a list with three tie-breakers refuses a cursor with one")
+	three, err := encodePageCursor("ListA", cursorTime, "a", "b", "c")
 	require.NoError(t, err)
-	_, err = decodePageCursor(two, 3)
-	require.ErrorIs(t, err, storagev1.ErrValidation)
+	_, err = decodePageCursor(three, "ListA", 1)
+	require.ErrorIs(t, err, storagev1.ErrValidation, "a list with one tie-breaker refuses a cursor with three")
+	refused := map[string]string{
+		"no time":                  rawCursor(`["ListA","","a"]`),
+		"a time of another layout": rawCursor(`["ListA","2030-01-02T03:04:05Z","a"]`),
+		"a number for a part":      rawCursor(`["ListA","2030-01-02T03:04:05.000000678Z",7]`),
+		"a two-part keyset cursor": encodeKeysetCursor("2030-01-02T03:04:05.000000678Z", "id-1"),
+	}
+	for name, cursor := range refused {
+		_, err := decodePageCursor(cursor, "ListA", 1)
+		require.ErrorIs(t, err, storagev1.ErrValidation, name)
+	}
+}
+
+// A list refuses the cursor another list issued, and the cursor of another
+// order of the same list, though both hold a time and as many tie-breakers.
+func TestAPageCursorBelongsToItsList(t *testing.T) {
+	cursor, err := encodePageCursor("ListA created_at DESC, id DESC", cursorTime, "id-1")
+	require.NoError(t, err)
+	for _, list := range []string{"ListB created_at DESC, id DESC", "ListA updated_at DESC, id DESC", "ListA", ""} {
+		_, err := decodePageCursor(cursor, list, 1)
+		require.ErrorIs(t, err, storagev1.ErrValidation, list)
+	}
+	for _, lists := range [][2]string{{reviewSlicesList, droppedFindingsList}, {findingsByUpdateList, reviewSlicesList},
+		{droppedFindingsList, findingsByUpdateList}} {
+		cursor, err := encodePageCursor(lists[0], cursorTime, "id-1")
+		require.NoError(t, err)
+		_, err = decodePageCursor(cursor, lists[1], 1)
+		require.ErrorIs(t, err, storagev1.ErrValidation, "%s read by %s", lists[0], lists[1])
+	}
 }
 
 func TestScanRunCursor(t *testing.T) {
@@ -95,7 +123,7 @@ func TestScanRunCursor(t *testing.T) {
 		"a sequence out of range": encodeKeysetCursor("9223372036854775808", ""),
 		"a second part":           encodeKeysetCursor("17", "x"),
 	}
-	timeCursor, err := encodePageCursor(cursorTime, "id-1")
+	timeCursor, err := encodePageCursor("ListA", cursorTime, "id-1")
 	require.NoError(t, err)
 	refused["a time cursor"] = timeCursor
 	for name, cursor := range malformedCursors {
@@ -118,9 +146,9 @@ func TestRecommendedCursor(t *testing.T) {
 	require.Equal(t, findingRanks{severity: 4, validation: 0, confidence: 3}, ranks)
 	require.Equal(t, &pageKey{at: "2030-01-02T03:04:05.000000678Z", ties: []string{"finding-1"}}, key)
 
-	_, err = decodePageCursor(cursor, 1)
+	_, err = decodePageCursor(cursor, findingsByUpdateList, 1)
 	require.ErrorIs(t, err, storagev1.ErrValidation, "the update-time order refuses a Recommended cursor")
-	byTime, err := encodePageCursor(cursorTime, "finding-1")
+	byTime, err := encodePageCursor(findingsByUpdateList, cursorTime, "finding-1")
 	require.NoError(t, err)
 	refused := map[string]string{
 		"an update-time cursor":    byTime,

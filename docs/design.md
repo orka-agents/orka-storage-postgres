@@ -297,10 +297,12 @@ the lists the SQLite engine pages by row offset: the repository monitor
 lists, scan runs, review slices, findings and dropped findings. Their cursor
 is an opaque string in the contract, so the adapter issues its own: the sort
 key of the page's last record. Where an index carries the list's order, it
-seeks to that key, and a deep page does not read the pages before it. The
-adapter refuses any cursor it did not issue, a SQLite offset among them,
-with `ErrValidation`, so a cursor does not carry over from one engine to
-the other.
+seeks to that key, and a deep page does not read the pages before it. A
+cursor of the monitor lists, review slices, dropped findings and findings by
+update time also names the list and order that issued it. The adapter
+refuses with `ErrValidation` a cursor of another list or order, a malformed
+one, and a SQLite offset, so a cursor does not carry over from one engine
+to the other.
 
 ## 6. Provider clock, incarnation and durability
 

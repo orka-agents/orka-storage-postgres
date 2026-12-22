@@ -133,13 +133,16 @@ func insertDroppedFindingTx(
 	return stored, nil
 }
 
+// droppedFindingsList names the dropped findings list in its cursors.
+const droppedFindingsList = "ListDroppedFindings"
+
 // ListDroppedFindings implements storagev1.SecurityStore: newest first, then
 // by ID descending, a page after the cursor's creation time and ID.
 func (s *Store) ListDroppedFindings(
 	ctx context.Context,
 	f storagev1.DroppedFindingFilter,
 ) ([]storagev1.DroppedFinding, string, error) {
-	after, err := decodePageCursor(f.Cursor, 1)
+	after, err := decodePageCursor(f.Cursor, droppedFindingsList, 1)
 	if err != nil {
 		return nil, "", err
 	}
@@ -202,7 +205,7 @@ func (s *Store) ListDroppedFindings(
 		return values, "", nil
 	}
 	last := values[limit-1]
-	next, err := encodePageCursor(last.CreatedAt, last.ID)
+	next, err := encodePageCursor(droppedFindingsList, last.CreatedAt, last.ID)
 	if err != nil {
 		return nil, "", err
 	}

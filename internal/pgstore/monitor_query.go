@@ -45,45 +45,41 @@ type pageKey struct {
 }
 
 // encodePageCursor returns the cursor of the page after a record with this
-// sort key. Several tie-breakers travel as one JSON array.
-func encodePageCursor(at time.Time, ties ...string) (string, error) {
+// sort key in list, which names the list and its order. The cursor is the
+// list, the time and the tie-breakers, as one JSON array.
+func encodePageCursor(list string, at time.Time, ties ...string) (string, error) {
 	encodedAt, err := encodeTime(at)
 	if err != nil {
 		return "", err
 	}
-	if len(ties) == 1 {
-		return encodeKeysetCursor(encodedAt, ties[0]), nil
-	}
-	packed, err := json.Marshal(ties)
+	encoded, err := json.Marshal(append([]string{list, encodedAt}, ties...))
 	if err != nil {
 		return "", fmt.Errorf("encode a page cursor: %w", err)
 	}
-	return encodeKeysetCursor(encodedAt, string(packed)), nil
+	return base64.RawURLEncoding.EncodeToString(encoded), nil
 }
 
-// decodePageCursor reads a cursor of a list with this many tie-breakers. It
-// returns nil for the first page, and ErrValidation for anything
-// encodePageCursor did not produce for such a list: an offset of the SQLite
-// engine, or the cursor of a list ordered by other keys.
-func decodePageCursor(cursor string, ties int) (*pageKey, error) {
+// decodePageCursor reads a cursor of list, which has this many tie-breakers.
+// It returns nil for the first page, and ErrValidation for anything
+// encodePageCursor did not produce for that list: an offset of the SQLite
+// engine, the cursor of another list or of another order of this one, or a
+// two-part keyset cursor.
+func decodePageCursor(cursor, list string, ties int) (*pageKey, error) {
 	if cursor == "" {
 		return nil, nil
 	}
-	at, rest, err := decodeCursorParts(cursor)
+	encoded, err := base64.RawURLEncoding.DecodeString(cursor)
 	if err != nil {
-		return nil, err
-	}
-	if _, err := decodeTime(at); err != nil {
 		return nil, invalidCursor()
 	}
-	key := &pageKey{at: at, ties: []string{rest}}
-	if ties != 1 {
-		key.ties = nil
-		if err := json.Unmarshal([]byte(rest), &key.ties); err != nil || len(key.ties) != ties {
-			return nil, invalidCursor()
-		}
+	var parts []string
+	if err := json.Unmarshal(encoded, &parts); err != nil || len(parts) != 2+ties || parts[0] != list {
+		return nil, invalidCursor()
 	}
-	return key, nil
+	if _, err := decodeTime(parts[1]); err != nil {
+		return nil, invalidCursor()
+	}
+	return &pageKey{at: parts[1], ties: parts[2:]}, nil
 }
 
 // decodeCursorParts reads the two parts encodeKeysetCursor wrote, and
@@ -255,7 +251,8 @@ func readMonitorPage[T any](ctx context.Context, s *Store, method string, q *mon
 	if err != nil {
 		return nil, "", fmt.Errorf("%s: %w", method, err)
 	}
-	after, err := decodePageCursor(cursor, len(order)-1)
+	list := method + " " + orderBy
+	after, err := decodePageCursor(cursor, list, len(order)-1)
 	if err != nil {
 		return nil, "", err
 	}
@@ -299,7 +296,7 @@ func readMonitorPage[T any](ctx context.Context, s *Store, method string, q *mon
 	if !ok || len(ties) != len(order)-1 {
 		return nil, "", fmt.Errorf("%s: a %T has no sort key for order %q", method, values[limit-1], orderBy)
 	}
-	next, err := encodePageCursor(at, ties...)
+	next, err := encodePageCursor(list, at, ties...)
 	if err != nil {
 		return nil, "", fmt.Errorf("%s: %w", method, err)
 	}

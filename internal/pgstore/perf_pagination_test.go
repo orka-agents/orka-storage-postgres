@@ -154,6 +154,7 @@ func TestPerfPagination(t *testing.T) {
 		s := perfSummarize(samples)
 		rows = append(rows, fmt.Sprintf("%s\t%d\t%s\t%s\t%s\t%s", read.name, records, perfMS(s.p50), perfMS(s.p95),
 			perfMS(s.p99), perfMS(s.max)))
+		perfPaginationCSV.row(cfg.scale, read.name, records, s.n, s.p50, s.p95, s.p99, s.max, s.mean)
 	}
 	t.Logf("paged lists on %s (scale %g): %d timed iterations after %d warm-up, one reader\n%s", d.schema, cfg.scale,
 		cfg.iterations, cfg.warmup, perfTable("read\trecords\tp50 ms\tp95 ms\tp99 ms\tmax ms\t", rows))

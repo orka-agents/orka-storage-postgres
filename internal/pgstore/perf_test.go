@@ -913,6 +913,8 @@ var (
 		columns: "test,level,method,kind,ok,failed,resent,refused,mean_ms,p50_ms,p95_ms,p99_ms,max_ms"}
 	perfDashboardCSV = &perfCSVTable{name: "dashboard",
 		columns: "scale,read,records,calls,iterations,p50_ms,p95_ms,p99_ms,max_ms,mean_ms,note"}
+	perfPaginationCSV = &perfCSVTable{name: "pagination",
+		columns: "scale,read,records,iterations,p50_ms,p95_ms,p99_ms,max_ms,mean_ms"}
 	perfLevelCSV = &perfCSVTable{name: "level",
 		columns: "test,scale,dataset,goroutines,readers,maxconns,namespaces,window_s,fence_read_share,cleanup,lifecycle_writes," +
 			"writes_per_s,lifecycles_per_s,lifecycles_done,lifecycles_failed,lifecycle_p50_ms,lifecycle_p95_ms,lifecycle_p99_ms," +
