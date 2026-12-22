@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,6 +28,7 @@ type appendedEvent struct {
 func (s *Store) AppendExecutionEvent(
 	ctx context.Context, event *storagev1.ExecutionEvent,
 ) (*storagev1.ExecutionEvent, error) {
+	defer s.enterEventUsageGate(ctx, event)()
 	result, err := writeOperation(ctx, s, "AppendExecutionEvent", nil,
 		func(ctx context.Context, tx pgx.Tx, now time.Time) (appendedEvent, error) {
 			if err := checkContextFence(ctx, tx, lockGuards); err != nil {
@@ -45,6 +47,7 @@ func (s *Store) AppendExecutionEvent(
 func (s *Store) AppendExecutionEventIfAbsent(
 	ctx context.Context, event *storagev1.ExecutionEvent, dedupeKey string,
 ) (*storagev1.ExecutionEvent, bool, error) {
+	defer s.enterEventUsageGate(ctx, event)()
 	result, err := writeOperation(ctx, s, "AppendExecutionEventIfAbsent", nil,
 		func(ctx context.Context, tx pgx.Tx, now time.Time) (appendedEvent, error) {
 			key, err := storagev1.NormalizeExecutionEventDedupeKey(dedupeKey)
@@ -67,6 +70,7 @@ func (s *Store) AppendExecutionEventIfAbsent(
 func (s *Store) AppendExecutionEventWithPlanIfAbsent(
 	ctx context.Context, event *storagev1.ExecutionEvent, dedupeKey string, plan *storagev1.PlanState,
 ) (*storagev1.ExecutionEvent, bool, error) {
+	defer s.enterEventUsageGate(ctx, event)()
 	result, err := writeOperation(ctx, s, "AppendExecutionEventWithPlanIfAbsent", nil,
 		func(ctx context.Context, tx pgx.Tx, now time.Time) (appendedEvent, error) {
 			key, err := storagev1.NormalizeExecutionEventDedupeKey(dedupeKey)
@@ -93,6 +97,11 @@ func (s *Store) AppendExecutionEventWithPlanIfAbsent(
 func (s *Store) AppendExecutionEventsIfAbsent(
 	ctx context.Context, appends []storagev1.ExecutionEventAppend,
 ) ([]storagev1.ExecutionEventAppendResult, error) {
+	events := make([]*storagev1.ExecutionEvent, len(appends))
+	for i, entry := range appends {
+		events[i] = entry.Event
+	}
+	defer s.enterEventUsageGate(ctx, events...)()
 	return writeOperation(ctx, s, "AppendExecutionEventsIfAbsent", nil,
 		func(ctx context.Context, tx pgx.Tx, now time.Time) ([]storagev1.ExecutionEventAppendResult, error) {
 			keys := make([]string, len(appends))
@@ -118,11 +127,35 @@ func (s *Store) AppendExecutionEventsIfAbsent(
 		})
 }
 
+// enterEventUsageGate waits for the turn of an append whose events carry
+// usage observations of one namespace, as enterUsageGate does, since it may
+// take that namespace's accounting sequence. An append without usage waits
+// for nothing. Neither does one with usage of several namespaces: a write
+// holds one gate at most, and their counter rows order it.
+func (s *Store) enterEventUsageGate(ctx context.Context, events ...*storagev1.ExecutionEvent) (leave func()) {
+	namespace, found := "", false
+	for _, event := range events {
+		if event == nil || event.Usage == nil {
+			continue
+		}
+		if found && event.Usage.Observation.Namespace != namespace {
+			return func() {}
+		}
+		namespace, found = event.Usage.Observation.Namespace, true
+	}
+	if !found {
+		return func() {}
+	}
+	return s.enterUsageGate(ctx, namespace)
+}
+
 // appendExecutionEvent appends event, or returns the event of its stream
 // that dedupeKey names, after the caller has checked the Task data fence. A
-// non-nil plan is stored with a new event. The stream and Session sequences
-// are taken last, so their counter rows are held only from there to the
-// commit.
+// non-nil plan is stored with a new event. Every check and read comes first.
+// The writes that take a sequence go last, in one round trip: the event with
+// its stream and Session sequences, then the usage observation the event
+// carries with its accounting sequence. Their counter rows are therefore
+// held only from there to the commit.
 func appendExecutionEvent(
 	ctx context.Context, tx pgx.Tx, now time.Time,
 	request *storagev1.ExecutionEvent, dedupeKey string, plan *storagev1.PlanState,
@@ -176,75 +209,89 @@ func appendExecutionEvent(
 			return appendedEvent{}, err
 		}
 	}
-	if err := recordExecutionEventUsage(ctx, tx, event.Usage); err != nil {
+	recording, err := prepareExecutionEventUsage(ctx, tx, event.Usage)
+	if err != nil {
 		return appendedEvent{}, err
 	}
 	event.Usage = nil
 
-	if err := tx.QueryRow(ctx, `INSERT INTO execution_event_streams (namespace, stream_type, stream_id, last_seq)
-		VALUES ($1, $2, $3, 1)
-		ON CONFLICT (namespace, stream_type, stream_id) DO UPDATE SET last_seq = execution_event_streams.last_seq + 1
-		RETURNING last_seq`, event.Namespace, event.StreamType, event.StreamID).Scan(&event.Seq); err != nil {
-		return appendedEvent{}, fmt.Errorf("assign an execution event sequence: %w", err)
+	idPrefix := executionEventIDPrefix(event.Namespace, event.StreamType, event.StreamID)
+	batch := &pgx.Batch{}
+	batch.Queue(appendExecutionEventStatement,
+		event.Namespace, event.StreamType, event.StreamID, event.SessionName, idPrefix,
+		dedupeKey, event.Type, event.Severity, event.TaskName, event.AgentName, event.ToolName,
+		event.ToolCallID, event.Summary, []byte(event.Content), event.ContentText, truncation, createdAt)
+	if recording != nil {
+		batch.Queue(usageRecordingStatement, recording.arguments()...)
 	}
-	event.ID = executionEventID(event.Namespace, event.StreamType, event.StreamID, event.Seq)
-	var sessionSeq int64
-	if event.SessionName != "" {
-		if err := tx.QueryRow(ctx, `INSERT INTO execution_event_session_sequences (namespace, session_name, latest_seq)
-			VALUES ($1, $2, 1)
-			ON CONFLICT (namespace, session_name) DO UPDATE
-				SET latest_seq = execution_event_session_sequences.latest_seq + 1
-			RETURNING latest_seq`, event.Namespace, event.SessionName).Scan(&sessionSeq); err != nil {
-			return appendedEvent{}, fmt.Errorf("assign a session execution event sequence: %w", err)
-		}
-	}
-	if _, err := tx.Exec(ctx, `INSERT INTO execution_events (id, namespace, stream_type, stream_id, seq, session_seq,
-			dedupe_key, type, severity, task_name, session_name, agent_name, tool_name, tool_call_id, summary,
-			content_json, content_text, truncation_json, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
-		event.ID, event.Namespace, event.StreamType, event.StreamID, event.Seq, sessionSeq,
-		dedupeKey, event.Type, event.Severity, event.TaskName, event.SessionName, event.AgentName, event.ToolName,
-		event.ToolCallID, event.Summary, []byte(event.Content), event.ContentText, truncation, createdAt,
-	); err != nil {
+	results := tx.SendBatch(ctx, batch)
+	if err := results.QueryRow().Scan(&event.Seq); err != nil {
+		_ = results.Close()
 		return appendedEvent{}, fmt.Errorf("append the execution event: %w", err)
 	}
+	if recording != nil {
+		if _, err := results.Exec(); err != nil {
+			_ = results.Close()
+			return appendedEvent{}, fmt.Errorf("record usage observation: %w", err)
+		}
+	}
+	if err := results.Close(); err != nil {
+		return appendedEvent{}, fmt.Errorf("append the execution event: %w", err)
+	}
+	event.ID = idPrefix + strconv.FormatInt(event.Seq, 10)
 	return appendedEvent{Event: &event, Appended: true}, nil
 }
 
-// executionEventID returns the ID of a stream's event at seq: the stream's
-// namespace, type and ID and the sequence, joined by slashes as in the SQLite
-// engine. A slash or percent sign inside a part is percent-encoded, so two
-// streams never share an ID, which keys the event in the dataset. Parts
-// without either, such as Kubernetes names, give the SQLite engine's IDs.
-func executionEventID(namespace, streamType, streamID string, seq int64) string {
-	return fmt.Sprintf("%s/%s/%s/%d",
-		eventIDPart.Replace(namespace), eventIDPart.Replace(streamType), eventIDPart.Replace(streamID), seq)
+// appendExecutionEventStatement appends an event with the next sequence of
+// its stream and, for an event of a Session, the Session's next sequence. It
+// takes both sequences and inserts the event in one statement, and returns
+// the stream sequence. $5 is the event ID without its sequence.
+const appendExecutionEventStatement = `WITH stream AS (
+		INSERT INTO execution_event_streams (namespace, stream_type, stream_id, last_seq)
+		VALUES ($1, $2, $3, 1)
+		ON CONFLICT (namespace, stream_type, stream_id) DO UPDATE SET last_seq = execution_event_streams.last_seq + 1
+		RETURNING last_seq
+	), session AS (
+		INSERT INTO execution_event_session_sequences (namespace, session_name, latest_seq)
+		SELECT $1, $4::text, 1 WHERE $4::text <> ''
+		ON CONFLICT (namespace, session_name) DO UPDATE
+			SET latest_seq = execution_event_session_sequences.latest_seq + 1
+		RETURNING latest_seq
+	)
+	INSERT INTO execution_events (id, namespace, stream_type, stream_id, seq, session_seq,
+		dedupe_key, type, severity, task_name, session_name, agent_name, tool_name, tool_call_id, summary,
+		content_json, content_text, truncation_json, created_at)
+	SELECT $5::text || stream.last_seq::text, $1, $2, $3, stream.last_seq, COALESCE((SELECT latest_seq FROM session), 0),
+		$6, $7, $8, $9, $4::text, $10, $11, $12, $13, $14, $15, $16, $17
+	FROM stream
+	RETURNING seq`
+
+// executionEventIDPrefix returns the ID of a stream's events without their
+// sequence: the stream's namespace, type and ID, each followed by a slash,
+// as in the SQLite engine. An event's ID is the prefix and its sequence. A
+// slash or percent sign inside a part is percent-encoded, so two streams
+// never share an ID, which keys the event in the dataset. Parts without
+// either, such as Kubernetes names, give the SQLite engine's IDs.
+func executionEventIDPrefix(namespace, streamType, streamID string) string {
+	return eventIDPart.Replace(namespace) + "/" + eventIDPart.Replace(streamType) + "/" + eventIDPart.Replace(streamID) + "/"
 }
 
 // eventIDPart percent-encodes the characters that would make a joined event
 // ID ambiguous.
 var eventIDPart = strings.NewReplacer("%", "%25", "/", "%2F")
 
-// recordExecutionEventUsage records the usage observation a new event
-// carries, in the append's transaction, as RecordUsage would. With
-// KeepFirstObservedAt, a retried report keeps the observation time already
-// recorded under its ID, as in the SQLite engine.
-func recordExecutionEventUsage(ctx context.Context, tx pgx.Tx, usage *storagev1.ExecutionEventUsage) error {
+// prepareExecutionEventUsage checks the usage observation a new event
+// carries, as RecordUsage would, and returns the recording to store with the
+// event, or nil when there is none. With KeepFirstObservedAt, a retried
+// report keeps the observation time already recorded under its ID, as in the
+// SQLite engine.
+func prepareExecutionEventUsage(
+	ctx context.Context, tx pgx.Tx, usage *storagev1.ExecutionEventUsage,
+) (*usageRecording, error) {
 	if usage == nil {
-		return nil
+		return nil, nil
 	}
-	observation := usage.Observation
-	if usage.KeepFirstObservedAt {
-		existing, found, err := readUsageRecord[storagev1.UsageObservation](ctx, tx,
-			`SELECT data FROM usage_observations WHERE namespace = $1 AND id = $2`, observation.Namespace, observation.ID)
-		if err != nil {
-			return err
-		}
-		if found {
-			observation.ObservedAt = existing.ObservedAt
-		}
-	}
-	return recordUsageObservation(ctx, tx, observation)
+	return prepareUsageObservation(ctx, tx, usage.Observation, usage.KeepFirstObservedAt)
 }
 
 // sameExecutionEventIdentity reports whether a request with a stored event's
@@ -384,30 +431,38 @@ func (s *Store) ListSessionExecutionEvents(
 	var latest int64
 	err := s.read(ctx, "ListSessionExecutionEvents", func(ctx context.Context, tx pgx.Tx) error {
 		listed = []storagev1.SessionExecutionEvent{}
-		if err := tx.QueryRow(ctx, `SELECT greatest(
-				(SELECT coalesce(max(session_seq), 0) FROM execution_events WHERE namespace = $1 AND session_name = $2),
-				(SELECT coalesce(max(latest_seq), 0) FROM execution_event_session_sequences
-					WHERE namespace = $1 AND session_name = $2))`,
-			filter.Namespace, filter.SessionName).Scan(&latest); err != nil {
-			return fmt.Errorf("read the latest session execution event sequence: %w", err)
-		}
 		args := []any{filter.Namespace, filter.SessionName, filter.AfterSeq, filter.Limit}
 		typed := ""
 		if len(filter.EventTypes) > 0 {
 			args = append(args, filter.EventTypes)
 			typed = " AND type = ANY($5)"
 		}
-		rows, err := tx.Query(ctx, `SELECT session_seq, `+executionEventColumns+` FROM execution_events
+		// The latest sequence and the page go to the database together, and
+		// are read from the one snapshot of this transaction.
+		batch := &pgx.Batch{}
+		batch.Queue(`SELECT greatest(
+				(SELECT coalesce(max(session_seq), 0) FROM execution_events WHERE namespace = $1 AND session_name = $2),
+				(SELECT coalesce(max(latest_seq), 0) FROM execution_event_session_sequences
+					WHERE namespace = $1 AND session_name = $2))`,
+			filter.Namespace, filter.SessionName)
+		batch.Queue(`SELECT session_seq, `+executionEventColumns+` FROM execution_events
 			WHERE namespace = $1 AND session_name = $2 AND session_seq > $3`+typed+`
 			ORDER BY session_seq
 			LIMIT $4`, args...)
+		results := tx.SendBatch(ctx, batch)
+		defer func() { _ = results.Close() }()
+		if err := results.QueryRow().Scan(&latest); err != nil {
+			return fmt.Errorf("read the latest session execution event sequence: %w", err)
+		}
+		rows, err := results.Query()
 		if err != nil {
 			return fmt.Errorf("list session execution events: %w", err)
 		}
 		defer rows.Close()
+		var sessionSeq int64
+		scanner := newExecutionEventScanner(&sessionSeq)
 		for rows.Next() {
-			var sessionSeq int64
-			event, err := scanExecutionEvent(rows, &sessionSeq)
+			event, err := scanner.scan(rows)
 			if err != nil {
 				return err
 			}
@@ -562,8 +617,9 @@ func detachSessionExecutionEvents(ctx context.Context, tx pgx.Tx, namespace, nam
 func scanExecutionEvents(rows pgx.Rows) ([]storagev1.ExecutionEvent, error) {
 	defer rows.Close()
 	var events []storagev1.ExecutionEvent
+	scanner := newExecutionEventScanner()
 	for rows.Next() {
-		event, err := scanExecutionEvent(rows)
+		event, err := scanner.scan(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -575,31 +631,49 @@ func scanExecutionEvents(rows pgx.Rows) ([]storagev1.ExecutionEvent, error) {
 	return events, nil
 }
 
-// scanExecutionEvent reads an event in executionEventColumns order, after
-// the destinations of any leading columns.
-func scanExecutionEvent(rows pgx.Rows, leading ...any) (storagev1.ExecutionEvent, error) {
-	var event storagev1.ExecutionEvent
-	var content []byte
-	var truncation *string
-	var createdAt string
-	dest := append(append([]any(nil), leading...), &event.ID, &event.Namespace, &event.StreamType, &event.StreamID, &event.Seq, &event.Type,
-		&event.Severity, &event.TaskName, &event.SessionName, &event.AgentName, &event.ToolName, &event.ToolCallID,
-		&event.Summary, &content, &event.ContentText, &truncation, &createdAt)
-	if err := rows.Scan(dest...); err != nil {
+// executionEventScanner reads the events of a result in
+// executionEventColumns order, after any leading columns, into one set of
+// destinations that it builds once for all rows.
+type executionEventScanner struct {
+	event      storagev1.ExecutionEvent
+	content    []byte
+	truncation *string
+	createdAt  string
+	dest       []any
+}
+
+// newExecutionEventScanner returns a scanner whose rows begin with the
+// columns that leading receives.
+func newExecutionEventScanner(leading ...any) *executionEventScanner {
+	s := &executionEventScanner{}
+	s.dest = append(append(make([]any, 0, len(leading)+17), leading...),
+		&s.event.ID, &s.event.Namespace, &s.event.StreamType, &s.event.StreamID, &s.event.Seq, &s.event.Type,
+		&s.event.Severity, &s.event.TaskName, &s.event.SessionName, &s.event.AgentName, &s.event.ToolName,
+		&s.event.ToolCallID, &s.event.Summary, &s.content, &s.event.ContentText, &s.truncation, &s.createdAt)
+	return s
+}
+
+// scan reads the event of the row that rows is on.
+func (s *executionEventScanner) scan(rows pgx.Rows) (storagev1.ExecutionEvent, error) {
+	// An event keeps the content it was read with, so the next row must not
+	// be read into the same bytes.
+	s.event, s.content, s.truncation = storagev1.ExecutionEvent{}, nil, nil
+	if err := rows.Scan(s.dest...); err != nil {
 		return storagev1.ExecutionEvent{}, fmt.Errorf("read an execution event: %w", err)
 	}
-	if len(content) > 0 {
-		event.Content = content
+	event := s.event
+	if len(s.content) > 0 {
+		event.Content = s.content
 	}
-	if truncation != nil && strings.TrimSpace(*truncation) != "" {
+	if s.truncation != nil && strings.TrimSpace(*s.truncation) != "" {
 		var decoded storagev1.ExecutionEventTruncation
-		if err := json.Unmarshal([]byte(*truncation), &decoded); err != nil {
+		if err := json.Unmarshal([]byte(*s.truncation), &decoded); err != nil {
 			return storagev1.ExecutionEvent{}, fmt.Errorf("decode execution event truncation metadata: %w", err)
 		}
 		event.Truncation = &decoded
 	}
 	var err error
-	if event.CreatedAt, err = decodeTime(createdAt); err != nil {
+	if event.CreatedAt, err = decodeTime(s.createdAt); err != nil {
 		return storagev1.ExecutionEvent{}, err
 	}
 	return event, nil

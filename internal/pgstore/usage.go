@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -343,6 +344,7 @@ func mergeUsageTaskSnapshot(task *storagev1.UsageTask, existing storagev1.UsageT
 
 // RecordUsage implements storagev1.UsageStore.
 func (s *Store) RecordUsage(ctx context.Context, observation storagev1.UsageObservation) error {
+	defer s.enterUsageGate(ctx, observation.Namespace)()
 	_, err := writeOperation(ctx, s, "RecordUsage", nil,
 		func(ctx context.Context, tx pgx.Tx, _ time.Time) (noResult, error) {
 			return noResult{}, recordUsageObservation(ctx, tx, observation)
@@ -350,64 +352,187 @@ func (s *Store) RecordUsage(ctx context.Context, observation storagev1.UsageObse
 	return err
 }
 
-// recordUsageObservation records an observation in tx. Recording one again
-// unchanged is a no-op; reusing its ID for a different observation is a
-// conflict. A new observation takes the next accounting sequence of its
-// namespace last, so the namespace's counter row is held only from there to
-// the commit, and observations with equal times keep their commit order.
+// usageGates queue the writes of one process that may take the accounting
+// sequence of one namespace. Under serializable isolation such writes cannot
+// overlap: the one that reaches the namespace's counter row second waits for
+// the first to commit and is then refused, because the row changed after its
+// snapshot, and runs again from its start. A write therefore waits here for
+// its turn before its transaction begins, holding no connection, and takes
+// its snapshot only once the write before it has committed. The counter row
+// still orders the writes of different processes.
+//
+// A write holds at most one gate, takes it before its transaction and
+// nothing else after it but the pool and the database, so gates cannot
+// deadlock.
+var usageGates = struct {
+	sync.Mutex
+	gates map[usageGateKey]*usageGate
+}{gates: map[usageGateKey]*usageGate{}}
+
+// usageGateKey names a namespace of the dataset a Store serves.
+type usageGateKey struct {
+	store     *Store
+	namespace string
+}
+
+// usageGate is the gate of one namespace: held is full while a write is
+// past it, and writers counts the writes past it or waiting for it, so the
+// gate is dropped with its last write.
+type usageGate struct {
+	held    chan struct{}
+	writers int
+}
+
+// enterUsageGate waits for the turn of a write that may record a new usage
+// observation in namespace, and returns the function that ends the turn,
+// which the write calls once its transaction has ended. A write whose
+// context ends while it waits goes on without a turn, and the transaction
+// runner reports the context's end as it does for any write.
+func (s *Store) enterUsageGate(ctx context.Context, namespace string) (leave func()) {
+	key := usageGateKey{store: s, namespace: namespace}
+	usageGates.Lock()
+	gate := usageGates.gates[key]
+	if gate == nil {
+		gate = &usageGate{held: make(chan struct{}, 1)}
+		usageGates.gates[key] = gate
+	}
+	gate.writers++
+	usageGates.Unlock()
+
+	entered := false
+	select {
+	case gate.held <- struct{}{}:
+		entered = true
+	case <-ctx.Done():
+	}
+	return func() {
+		if entered {
+			<-gate.held
+		}
+		usageGates.Lock()
+		defer usageGates.Unlock()
+		if gate.writers--; gate.writers == 0 {
+			delete(usageGates.gates, key)
+		}
+	}
+}
+
+// recordUsageObservation records an observation in tx, as RecordUsage does.
 func recordUsageObservation(ctx context.Context, tx pgx.Tx, observation storagev1.UsageObservation) error {
-	if err := storagev1.ValidateUsageObservation(observation); err != nil {
+	recording, err := prepareUsageObservation(ctx, tx, observation, false)
+	if err != nil || recording == nil {
 		return err
 	}
-	if observation.TaskUID != "" {
-		var namespaceUID string
-		err := tx.QueryRow(ctx, `SELECT namespace_uid FROM usage_tasks WHERE namespace = $1 AND task_uid = $2`,
-			observation.Namespace, observation.TaskUID).Scan(&namespaceUID)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("read usage task namespace identity: %w", err)
+	if _, err := tx.Exec(ctx, usageRecordingStatement, recording.arguments()...); err != nil {
+		return fmt.Errorf("record usage observation: %w", err)
+	}
+	return nil
+}
+
+// usageRecording is a new observation that passed every check, ready to be
+// stored by usageRecordingStatement.
+type usageRecording struct {
+	observation storagev1.UsageObservation
+	observedAt  string
+	data        []byte
+}
+
+// usageRecordingStatement stores a new observation with the next accounting
+// sequence of its namespace. It takes the sequence and inserts the
+// observation in one statement, so the namespace's counter row is locked
+// only from there to the commit, and a counter never advances without its
+// observation. Sequences therefore have no gaps and follow the order
+// observations commit, which is the order observations with equal times are
+// read in.
+const usageRecordingStatement = `WITH assigned AS (
+		INSERT INTO usage_observation_seqs AS s (namespace, last_seq) VALUES ($1, 1)
+		ON CONFLICT (namespace) DO UPDATE SET last_seq = s.last_seq + 1 RETURNING last_seq
+	)
+	INSERT INTO usage_observations (namespace, id, recorded_seq, namespace_uid, task_uid,
+		counter_id, model, observed_at, data)
+	SELECT $1, $2, assigned.last_seq, $3, $4, $5, $6, $7, $8 FROM assigned`
+
+func (r *usageRecording) arguments() []any {
+	return []any{r.observation.Namespace, r.observation.ID, r.observation.NamespaceUID, r.observation.TaskUID,
+		r.observation.CounterID, r.observation.Model, r.observedAt, string(r.data)}
+}
+
+// prepareUsageObservation checks an observation and reads what decides its
+// recording: the namespace identity of its Task and the observation already
+// stored under its ID, in one statement. It returns the recording to store,
+// or nil for an observation already recorded unchanged; reusing an ID for a
+// different observation is a conflict. With keepFirstObservedAt, a retried
+// report keeps the observation time already recorded under its ID, as in the
+// SQLite engine, and is checked with that time.
+//
+// The caller stores the recording last in its transaction, with
+// usageRecordingStatement.
+func prepareUsageObservation(
+	ctx context.Context, tx pgx.Tx, observation storagev1.UsageObservation, keepFirstObservedAt bool,
+) (*usageRecording, error) {
+	var taskNamespaceUID, storedData *string
+	read := func() error {
+		if err := tx.QueryRow(ctx, `SELECT
+				(SELECT namespace_uid FROM usage_tasks WHERE namespace = $1 AND task_uid = $2 AND $2 <> ''),
+				(SELECT data FROM usage_observations WHERE namespace = $1 AND id = $3)`,
+			observation.Namespace, observation.TaskUID, observation.ID).Scan(&taskNamespaceUID, &storedData); err != nil {
+			return fmt.Errorf("read usage record: %w", err)
 		}
-		if err == nil {
-			if observation.NamespaceUID != "" && observation.NamespaceUID != namespaceUID {
-				return storagev1.ConflictErrorf("usage observation namespace identity differs from Task")
-			}
-			observation.NamespaceUID = namespaceUID
+		return nil
+	}
+	var stored storagev1.UsageObservation
+	decodeStored := func() error {
+		if storedData == nil {
+			return nil
 		}
+		return decodeUsageRecord(*storedData, &stored)
+	}
+	if keepFirstObservedAt {
+		if err := read(); err != nil {
+			return nil, err
+		}
+		if err := decodeStored(); err != nil {
+			return nil, err
+		}
+		if storedData != nil {
+			observation.ObservedAt = stored.ObservedAt
+		}
+	}
+	if err := storagev1.ValidateUsageObservation(observation); err != nil {
+		return nil, err
+	}
+	if !keepFirstObservedAt {
+		if err := read(); err != nil {
+			return nil, err
+		}
+	}
+	if observation.TaskUID != "" && taskNamespaceUID != nil {
+		if observation.NamespaceUID != "" && observation.NamespaceUID != *taskNamespaceUID {
+			return nil, storagev1.ConflictErrorf("usage observation namespace identity differs from Task")
+		}
+		observation.NamespaceUID = *taskNamespaceUID
 	}
 	observation.ObservedAt = observation.ObservedAt.UTC()
 	observedAt, err := encodeTime(observation.ObservedAt)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	data, err := marshalUsageRecord("usage observation", observation)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	existing, found, err := readUsageRecord[storagev1.UsageObservation](ctx, tx,
-		`SELECT data FROM usage_observations WHERE namespace = $1 AND id = $2`, observation.Namespace, observation.ID)
-	if err != nil {
-		return err
-	}
-	if found {
-		if !reflect.DeepEqual(existing, observation) {
-			return storagev1.ConflictErrorf("usage observation identity was reused")
+	if !keepFirstObservedAt {
+		if err := decodeStored(); err != nil {
+			return nil, err
 		}
-		return nil
 	}
-	var seq int64
-	if err := tx.QueryRow(ctx, `INSERT INTO usage_observation_seqs AS s (namespace, last_seq) VALUES ($1, 1)
-		ON CONFLICT (namespace) DO UPDATE SET last_seq = s.last_seq + 1 RETURNING last_seq`,
-		observation.Namespace).Scan(&seq); err != nil {
-		return fmt.Errorf("assign a usage accounting sequence: %w", err)
+	if storedData != nil {
+		if !reflect.DeepEqual(stored, observation) {
+			return nil, storagev1.ConflictErrorf("usage observation identity was reused")
+		}
+		return nil, nil
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO usage_observations (namespace, id, recorded_seq, namespace_uid, task_uid,
-			counter_id, model, observed_at, data)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-		observation.Namespace, observation.ID, seq, observation.NamespaceUID, observation.TaskUID, observation.CounterID,
-		observation.Model, observedAt, string(data),
-	); err != nil {
-		return fmt.Errorf("record usage observation: %w", err)
-	}
-	return nil
+	return &usageRecording{observation: observation, observedAt: observedAt, data: data}, nil
 }
 
 // LinkUsagePullRequest implements storagev1.UsageStore. A link is written
@@ -666,7 +791,13 @@ func readUsageRecord[T any](ctx context.Context, tx pgx.Tx, query string, args .
 
 // decodeUsageRecord decodes a stored usage record into target, in UTC.
 func decodeUsageRecord[T any](data string, target *T) error {
-	if err := json.Unmarshal([]byte(data), target); err != nil {
+	return decodeEncodedUsageRecord([]byte(data), target)
+}
+
+// decodeEncodedUsageRecord decodes the bytes of a stored usage record into
+// target, in UTC.
+func decodeEncodedUsageRecord[T any](data []byte, target *T) error {
+	if err := json.Unmarshal(data, target); err != nil {
 		return fmt.Errorf("decode stored usage record: %w", err)
 	}
 	utcUsageTimes(target)
