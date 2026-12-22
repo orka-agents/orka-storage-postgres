@@ -291,17 +291,19 @@ func checkOrder(tables []string) []string {
 }
 
 // tablesHaveRecords reports whether any of tables holds a row. It reads no
-// further than the first table that does, in checkOrder.
+// further than the first table that does, in checkOrder: a CASE evaluates
+// its conditions in order and stops at the first that holds, which an OR
+// does not promise.
 func tablesHaveRecords(ctx context.Context, tx pgx.Tx, tables []string) (bool, error) {
 	if len(tables) == 0 {
 		return false, nil
 	}
 	checks := make([]string, 0, len(tables))
 	for _, table := range checkOrder(tables) {
-		checks = append(checks, "EXISTS (SELECT 1 FROM "+pgx.Identifier{table}.Sanitize()+")")
+		checks = append(checks, "WHEN EXISTS (SELECT 1 FROM "+pgx.Identifier{table}.Sanitize()+") THEN true")
 	}
 	var populated bool
-	if err := tx.QueryRow(ctx, "SELECT "+strings.Join(checks, " OR ")).Scan(&populated); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT CASE "+strings.Join(checks, " ")+" ELSE false END").Scan(&populated); err != nil {
 		return false, fmt.Errorf("check dataset tables for records: %w", err)
 	}
 	return populated, nil
