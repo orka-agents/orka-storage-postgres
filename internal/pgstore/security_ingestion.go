@@ -818,6 +818,10 @@ func decodeRecommendedCursor(cursor string) (findingRanks, *pageKey, error) {
 	return ranks, &pageKey{at: key[0], ties: key[1:]}, nil
 }
 
+// findingsByUpdateList names the findings list in update-time order in its
+// cursors. The Recommended order has cursors of its own.
+const findingsByUpdateList = "ListFindings"
+
 // listFindingsTx reads a page of findings: most recently updated first and
 // then by ID descending, or in the Recommended order. The page starts after
 // the cursor's sort key.
@@ -830,7 +834,7 @@ func listFindingsTx(ctx context.Context, tx pgx.Tx, f storagev1.FindingFilter) (
 	case f.Recommended:
 		afterRanks, after, e = decodeRecommendedCursor(f.Cursor)
 	default:
-		after, e = decodePageCursor(f.Cursor, 1)
+		after, e = decodePageCursor(f.Cursor, findingsByUpdateList, 1)
 	}
 	if e != nil {
 		return nil, "", e
@@ -923,7 +927,7 @@ func listFindingsTx(ctx context.Context, tx pgx.Tx, f storagev1.FindingFilter) (
 	if f.Recommended {
 		next, e = encodeRecommendedCursor(ranks, last)
 	} else {
-		next, e = encodePageCursor(last.UpdatedAt, last.ID)
+		next, e = encodePageCursor(findingsByUpdateList, last.UpdatedAt, last.ID)
 	}
 	if e != nil {
 		return nil, "", e
