@@ -595,3 +595,19 @@ func TestDroppedFindingReasonContainsTreatsPatternCharactersLiterally(t *testing
 	require.Len(t, underscore, 1)
 	require.Equal(t, "under_score", underscore[0].Reason)
 }
+
+func TestFindingAliasCorruption(t *testing.T) {
+	storagetest.RunFindingAliasCorruption(t, func(
+		t *testing.T, namespace string, links []storagetest.FindingAliasLink,
+	) storagev1.StateProvider {
+		store, fence := securityEdgeStore(t)
+		for _, link := range links {
+			finding := securityEdgeFinding(link.ID, "unvalidated")
+			finding.Namespace, finding.RepositoryScan = namespace, link.RepositoryScan
+			require.NoError(t, store.UpsertFinding(writeContext(t, store, fence, "UpsertFinding"), finding))
+			execSQL(t, store, `UPDATE security_findings SET duplicate_of = $3 WHERE namespace = $1 AND id = $2`,
+				namespace, link.ID, link.DuplicateOf)
+		}
+		return store
+	})
+}

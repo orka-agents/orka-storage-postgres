@@ -647,13 +647,14 @@ func TestListPatchProposalsOfAFindingAndItsDuplicates(t *testing.T) {
 	store := newDataset(t)
 	epoch := advance(t, store)
 	write := func(method string) context.Context { return writeContext(t, store, epoch, method) }
-	for id, duplicateOf := range map[string]string{
-		"canonical": "", "duplicate-a": "canonical", "duplicate-b": "canonical", "unrelated": "", "orphan": "gone",
+	for _, link := range []struct{ id, duplicateOf string }{
+		{"canonical", ""}, {"duplicate-a", "canonical"}, {"duplicate-b", "canonical"}, {"unrelated", ""}, {"orphan", ""},
 	} {
-		finding := pagedFinding(id, "high", "validated", "high", "open")
-		finding.DuplicateOf = duplicateOf
+		finding := pagedFinding(link.id, "high", "validated", "high", "open")
+		finding.DuplicateOf = link.duplicateOf
 		require.NoError(t, store.UpsertFinding(write("UpsertFinding"), finding))
 	}
+	execSQL(t, store, `UPDATE security_findings SET duplicate_of = 'gone' WHERE namespace = $1 AND id = 'orphan'`, namespace)
 	other := pagedFinding("canonical", "high", "validated", "high", "open")
 	other.Namespace = "tenant-b"
 	require.NoError(t, store.UpsertFinding(write("UpsertFinding"), other))

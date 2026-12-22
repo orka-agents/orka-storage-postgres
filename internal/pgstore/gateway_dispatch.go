@@ -445,11 +445,11 @@ func expireGatewayEventWithDelivery(
 		if err := expireGatewayEvent(ctx, tx, event, projection.Owner, projection.Reason, projection.CompletedAt.UTC()); err != nil {
 			return nil, false, err
 		}
-		return createGatewayDelivery(ctx, tx, &delivery)
+		return createGatewayDelivery(ctx, tx, event, &delivery)
 	}
 	existing, err := readGatewayDeliveryForEvent(ctx, tx, event.Namespace, event.ID)
 	if errors.Is(err, storagev1.ErrNotFound) {
-		return createGatewayDelivery(ctx, tx, &delivery)
+		return createGatewayDelivery(ctx, tx, event, &delivery)
 	}
 	if err != nil {
 		return nil, false, err
@@ -500,7 +500,8 @@ func (s *Store) MarkExpiredGatewayEventDeadLettered(
 // ProjectGatewayTerminal implements storagev1.GatewayEventStore: it appends
 // the event Task's reply to the event's Session after its user message,
 // creates the reply's delivery, completes the event and releases the
-// Session lock. Projecting a completed event again returns its delivery.
+// Session lock. A suppressed reply is appended but has no delivery.
+// Projecting a completed event again returns its delivery, if it has one.
 func (s *Store) ProjectGatewayTerminal(
 	ctx context.Context, projection storagev1.GatewayTerminalProjection,
 ) (*storagev1.GatewayDelivery, bool, error) {
@@ -530,7 +531,7 @@ func projectGatewayTerminal(
 		return nil, false, err
 	}
 	if event.State == storagev1.GatewayEventCompleted {
-		stored, err := readGatewayDeliveryForEvent(ctx, tx, event.Namespace, event.ID)
+		stored, err := replayGatewayTerminal(ctx, tx, event, &projection)
 		return stored, false, err
 	}
 	if event.State != storagev1.GatewayEventTaskCreated {
@@ -539,6 +540,9 @@ func projectGatewayTerminal(
 	completedAt := controlTime(projection.CompletedAt, now)
 	message := projection.Message
 	message.Timestamp = controlTime(message.Timestamp, completedAt)
+	if projection.SuppressDelivery {
+		message.Metadata = suppressedGatewayMetadata(message.Metadata)
+	}
 	encoded, err := encodeSessionMessage(message, completedAt)
 	if err != nil {
 		return nil, false, err
@@ -556,10 +560,19 @@ func projectGatewayTerminal(
 		if err := countGatewayMessage(ctx, tx, event.Namespace, event.SessionName, completedAt); err != nil {
 			return nil, false, err
 		}
+	} else if projection.SuppressDelivery {
+		if err := checkSuppressedGatewayMessage(ctx, tx, event, &message); err != nil {
+			return nil, false, err
+		}
 	}
-	stored, created, err := createGatewayDelivery(ctx, tx, &delivery)
-	if err != nil {
-		return nil, false, err
+	var stored *storagev1.GatewayDelivery
+	var created bool
+	var deliveryID string
+	if !projection.SuppressDelivery {
+		if stored, created, err = createGatewayDelivery(ctx, tx, event, &delivery); err != nil {
+			return nil, false, err
+		}
+		deliveryID = stored.ID
 	}
 	at, err := encodeTime(completedAt)
 	if err != nil {
@@ -568,7 +581,7 @@ func projectGatewayTerminal(
 	if _, err := tx.Exec(ctx, `UPDATE gateway_events SET state = $3, state_message = '', delivery_id = $4,
 			completed_at = $5, claim_owner = '', claim_until = NULL, updated_at = $5
 		WHERE namespace = $1 AND id = $2`,
-		event.Namespace, event.ID, string(storagev1.GatewayEventCompleted), stored.ID, at); err != nil {
+		event.Namespace, event.ID, string(storagev1.GatewayEventCompleted), deliveryID, at); err != nil {
 		return nil, false, fmt.Errorf("complete gateway event %s/%s: %w", event.Namespace, event.ID, err)
 	}
 	if err := releaseGatewaySessionLock(ctx, tx, event, at); err != nil {
@@ -628,7 +641,7 @@ func validateGatewayTerminalProjection(
 	if message.SourceRef != "" && message.SourceRef != event.TaskName {
 		return storagev1.ValidationErrorf("gateway terminal projection message sourceRef does not match admitted event")
 	}
-	return nil
+	return validateGatewaySuppression(event, projection, delivery)
 }
 
 const gatewayDeliveryColumns = `id, idempotency_id, namespace, namespace_uid, gateway_uid, gateway_generation,
@@ -762,12 +775,16 @@ func sameGatewayDeliveryOperation(left, right *storagev1.GatewayDelivery) bool {
 		left.ExpiresAt.Equal(right.ExpiresAt) && left.TraceParent == right.TraceParent && left.TraceState == right.TraceState
 }
 
-// createGatewayDelivery stores a prepared delivery and links its event to
-// it. A delivery stored under its ID or idempotency ID is returned when it
-// is the same request and is ErrDuplicateMismatch when it is not.
+// createGatewayDelivery stores a prepared delivery of event and links the
+// event to it, unless the event keeps the result out of the room. A
+// delivery stored under its ID or idempotency ID is returned when it is the
+// same request and is ErrDuplicateMismatch when it is not.
 func createGatewayDelivery(
-	ctx context.Context, tx pgx.Tx, delivery *storagev1.GatewayDelivery,
+	ctx context.Context, tx pgx.Tx, event *storagev1.GatewayEvent, delivery *storagev1.GatewayDelivery,
 ) (*storagev1.GatewayDelivery, bool, error) {
+	if err := refuseHiddenGatewayDelivery(event, delivery); err != nil {
+		return nil, false, err
+	}
 	existing, err := readGatewayDeliveryWhere(ctx, tx, `namespace = $1 AND id = $2`, delivery.Namespace, delivery.ID)
 	if err == nil {
 		if !sameGatewayDeliveryOperation(existing, delivery) {

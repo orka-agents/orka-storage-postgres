@@ -2,6 +2,8 @@ package pgstore
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -268,7 +270,8 @@ func scanCommandEvent(r rowScanner) (storagev1.CommandEvent, error) {
 
 // CreateCommandEvent implements storagev1.RepositoryMonitorStore. A dedupe
 // key, or a comment, command and head, that a command of the monitor
-// already holds is refused with ErrConflict.
+// already holds is refused with ErrConflict, and a command from a comment
+// past a limit of its monitor, author or target with ErrCapacity.
 func (s *Store) CreateCommandEvent(ctx context.Context, event *storagev1.CommandEvent) error {
 	return writeRecord(ctx, s, "CreateCommandEvent", event, noPreparation,
 		func(e *storagev1.CommandEvent, now time.Time) { fillCreatedAt(&e.CreatedAt, now) },
@@ -278,13 +281,16 @@ func (s *Store) CreateCommandEvent(ctx context.Context, event *storagev1.Command
 			if times.err != nil {
 				return times.err
 			}
-			return insertRecord(ctx, tx, "command event "+e.ID, `INSERT INTO command_events (`+commandEventColumns+`)
+			if err := insertRecord(ctx, tx, "command event "+e.ID, `INSERT INTO command_events (`+commandEventColumns+`)
 				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21,
 					$22, $23, $24, $25, $26, $27)`,
 				e.ID, e.MonitorNamespace, e.MonitorName, e.Repo, e.Kind, e.Number, e.Source, e.DeliveryID, e.Label,
 				e.MonitorGeneration, e.DedupeKey, e.IdempotencyKey, e.CommentID, e.CommentURL, e.Author,
 				e.AuthorAssociation, e.Permission, e.Command, e.Intent, e.HeadSHA, e.IssueSnapshotDigest, e.Status,
-				e.StatusCommentID, e.CreatedRepairJobID, createdAt, processedAt, e.Error)
+				e.StatusCommentID, e.CreatedRepairJobID, createdAt, processedAt, e.Error); err != nil {
+				return err
+			}
+			return checkCommandCapacity(ctx, tx, e)
 		})
 }
 
@@ -333,14 +339,14 @@ func (s *Store) ListCommandEvents(ctx context.Context, filter storagev1.CommandE
 
 const mutationColumns = `id, monitor_namespace, monitor_name, run_id, command_event_id, work_action_id,
 	monitor_generation, operation, target_kind, target_number, target_sha, actor, reason, request_digest, github_url,
-	github_request_id, external_id, status, error, pending_at, created_at`
+	github_request_id, external_id, status, error, pending_at, created_at, provenance_json`
 
 func scanMutation(r rowScanner) (storagev1.GitHubMutationRecord, error) {
 	var m storagev1.GitHubMutationRecord
 	err := r.Scan(&m.ID, &m.MonitorNamespace, &m.MonitorName, &m.RunID, &m.CommandEventID, &m.WorkActionID,
 		&m.MonitorGeneration, &m.Operation, &m.TargetKind, &m.TargetNumber, &m.TargetSHA, &m.Actor, &m.Reason,
 		&m.RequestDigest, &m.GitHubURL, &m.GitHubRequestID, &m.ExternalID, &m.Status, &m.Error,
-		optionalTimeColumn{&m.PendingAt}, timeColumn{&m.CreatedAt})
+		optionalTimeColumn{&m.PendingAt}, timeColumn{&m.CreatedAt}, &m.ProvenanceJSON)
 	return m, err
 }
 
@@ -363,33 +369,62 @@ func (s *Store) CreateGitHubMutationRecord(ctx context.Context, record *storagev
 			}
 			return insertRecord(ctx, tx, "github mutation record "+m.ID, `INSERT INTO github_mutation_records (`+
 				mutationColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-					$18, $19, $20, $21)`,
+					$18, $19, $20, $21, $22)`,
 				m.ID, m.MonitorNamespace, m.MonitorName, m.RunID, m.CommandEventID, m.WorkActionID, m.MonitorGeneration,
 				m.Operation, m.TargetKind, m.TargetNumber, m.TargetSHA, m.Actor, m.Reason, m.RequestDigest, m.GitHubURL,
-				m.GitHubRequestID, m.ExternalID, m.Status, m.Error, pendingAt, createdAt)
+				m.GitHubRequestID, m.ExternalID, m.Status, m.Error, pendingAt, createdAt,
+				m.ProvenanceJSON)
 		})
 }
 
+// mutationUpdate is the result of an UpdateGitHubMutationRecord. A receipt
+// recorded before schema version 14 has no provenance, as its record had
+// none.
+type mutationUpdate struct {
+	ProvenanceJSON string
+}
+
 // UpdateGitHubMutationRecord implements storagev1.RepositoryMonitorStore:
-// it replaces every field but the namespace, ID and creation time.
+// it replaces every field but the namespace, ID, creation time and
+// provenance, and writes the stored provenance back into the record.
 func (s *Store) UpdateGitHubMutationRecord(ctx context.Context, record *storagev1.GitHubMutationRecord) error {
-	return writeRecord(ctx, s, "UpdateGitHubMutationRecord", record, validateMutation,
-		func(*storagev1.GitHubMutationRecord, time.Time) {},
-		func(ctx context.Context, tx pgx.Tx, m *storagev1.GitHubMutationRecord) error {
+	if record == nil {
+		return storagev1.ValidationErrorf("UpdateGitHubMutationRecord requires a record")
+	}
+	m := *record
+	updated, err := writeOperation(ctx, s, "UpdateGitHubMutationRecord", nil,
+		func(ctx context.Context, tx pgx.Tx, _ time.Time) (mutationUpdate, error) {
+			if err := validateMutation(&m); err != nil {
+				return mutationUpdate{}, err
+			}
 			pendingAt, err := encodeOptionalTime(m.PendingAt)
 			if err != nil {
-				return err
+				return mutationUpdate{}, err
 			}
-			return updateRecord(ctx, tx, "github mutation record "+m.ID, true, `UPDATE github_mutation_records
+			var stored mutationUpdate
+			err = tx.QueryRow(ctx, `UPDATE github_mutation_records
 				SET monitor_name = $3, run_id = $4, command_event_id = $5, work_action_id = $6, monitor_generation = $7,
 					operation = $8, target_kind = $9, target_number = $10, target_sha = $11, actor = $12, reason = $13,
 					request_digest = $14, github_url = $15, github_request_id = $16, external_id = $17, status = $18,
 					error = $19, pending_at = $20
-				WHERE monitor_namespace = $1 AND id = $2`,
+				WHERE monitor_namespace = $1 AND id = $2
+				RETURNING provenance_json`,
 				m.MonitorNamespace, m.ID, m.MonitorName, m.RunID, m.CommandEventID, m.WorkActionID, m.MonitorGeneration,
 				m.Operation, m.TargetKind, m.TargetNumber, m.TargetSHA, m.Actor, m.Reason, m.RequestDigest, m.GitHubURL,
-				m.GitHubRequestID, m.ExternalID, m.Status, m.Error, pendingAt)
+				m.GitHubRequestID, m.ExternalID, m.Status, m.Error, pendingAt).Scan(&stored.ProvenanceJSON)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return mutationUpdate{}, storagev1.ErrNotFound
+			}
+			if err != nil {
+				return mutationUpdate{}, fmt.Errorf("update github mutation record %s: %w", m.ID, err)
+			}
+			return stored, nil
 		})
+	if err != nil {
+		return err
+	}
+	record.ProvenanceJSON = updated.ProvenanceJSON
+	return nil
 }
 
 // GetGitHubMutationRecord implements storagev1.RepositoryMonitorStore.

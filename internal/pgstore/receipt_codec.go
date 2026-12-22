@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"time"
 	"unicode/utf8"
+
+	storagev1 "github.com/orka-agents/orka/pkg/storage/v1"
 )
 
 // The receipt codec is the one Orka's embedded SQLite provider uses, so a
@@ -193,11 +195,30 @@ func setReceiptStruct(node any, v reflect.Value) error {
 	}
 	for i := range v.NumField() {
 		name := v.Type().Field(i).Name
-		if err := setReceiptNode(fields[name], v.Field(i)); err != nil {
+		node, recorded := fields[name]
+		if !recorded && receiptFieldAddedLater(v.Type(), name) {
+			v.Field(i).SetZero()
+			continue
+		}
+		if err := setReceiptNode(node, v.Field(i)); err != nil {
 			return fmt.Errorf("%s.%s: %w", v.Type(), name, err)
 		}
 	}
 	return nil
+}
+
+// receiptFieldAddedLater reports whether receipts recorded before schema
+// version 14 lack the field of record. It decodes as zero, the value its
+// column defaults to. Any other missing field is an error.
+func receiptFieldAddedLater(record reflect.Type, name string) bool {
+	switch record {
+	case reflect.TypeFor[storagev1.GatewayEvent]():
+		return name == "ExplicitRepliesOnly" || name == "RoomLinkDigest"
+	case reflect.TypeFor[mutationUpdate]():
+		return name == "ProvenanceJSON"
+	default:
+		return false
+	}
 }
 
 func setReceiptSequence(node any, v reflect.Value) error {
